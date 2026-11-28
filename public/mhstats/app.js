@@ -1,6 +1,6 @@
 import {
   STATS, STAT_KEYS, ROUNDS, newRun, currentMonster, pick, isComplete, score, valueOf,
-  encodeShare, decodeShare, randomSeed,
+  encodeShare, decodeShare, randomSeed, OLD_SHARE_MESSAGE,
   GENS, ALL_GENS, poolFor, AIM_HIGH, AIM_LOW, isAim, outcome,
   canReroll, reroll, rebuildRun,
 } from './game.js';
@@ -17,10 +17,10 @@ const storage = (() => { try { return window.localStorage; } catch { return null
 const LABEL = Object.fromEntries(STATS.map(s => [s.key, s.label]));
 const HELP = {
   ...Object.fromEntries(STATS.map(s => [s.key, s.help])),
-  total: 'The seven stats added up. A rough measure of the whole animal, not of how hard the fight is.',
+  total: 'The six stats added up. A rough measure of the whole animal, not of how hard the fight is.',
 };
 
-// Seven abstract nouns in a column is a lot to hold, and Resist and Temper in particular
+// Six abstract nouns in a column is a lot to hold, and Resist and Temper in particular
 // need telling apart. Printed once under the table, and on every stat header as a tooltip.
 const statKey = () =>
   `<dl class="statkey">${STATS.map(s => `<div><dt>${s.label}</dt><dd>${esc(s.help)}</dd></div>`).join('')}</dl>`;
@@ -68,7 +68,7 @@ let aim = AIM_HIGH;
 // The live duel this browser is in, once it has a room. Null for a solo run.
 let room = null;
 let roomTimer = null;
-// What a new room will deal: one seven for both players, or one each.
+// What a new room will deal: one six for both players, or one each.
 let roomDraw = 's';
 let phase = 'idle';      // idle | spinning | picking | done
 let reelTimer = null;
@@ -115,7 +115,7 @@ const AIM_LABEL = { [AIM_HIGH]: 'Highest', [AIM_LOW]: 'Lowest' };
 
 // ---- the reel ---------------------------------------------------------------
 // The reel is presentation. Which monster it lands on was already decided by the run's
-// seed, so a replay or a shared link always shows the same seven specimens.
+// seed, so a replay or a shared link always shows the same six specimens.
 
 function preloadPlates() {
   const pool = poolFor(deck, genMask);
@@ -164,11 +164,11 @@ function genRow() {
     <span class="gens-label aim-label">Aim for</span>
     <div class="gen-list">${[AIM_HIGH, AIM_LOW].map(a => `<button type="button" class="aim${a === aim ? ' on' : ''}"
       data-act="aim" data-aim="${a}" aria-pressed="${a === aim ? 'true' : 'false'}"
-      title="${a === AIM_LOW ? 'Give every monster its weakest stat. Scored against the worst line these seven allow.' : 'Give every monster its strongest stat. Scored against the best line these seven allow.'}"
+      title="${a === AIM_LOW ? 'Give every monster its weakest stat. Scored against the worst line these six allow.' : 'Give every monster its strongest stat. Scored against the best line these six allow.'}"
       >${AIM_LABEL[a]}</button>`).join('')}</div></div>`;
 }
 
-// Shown only when the generation filter leaves fewer than seven monsters to deal.
+// Shown only when the generation filter leaves fewer than six monsters to deal.
 function tooFewView() {
   stopReelTimer();
   phase = 'idle';
@@ -176,7 +176,7 @@ function tooFewView() {
   render(h(`
     ${genRow()}
     <p class="note" style="margin:14px 0 0">${pool} monster${pool === 1 ? '' : 's'}.
-      Pick at least ${ROUNDS * 2} to play: seven to face, and a reserve behind each for the reroll.</p>
+      Pick at least ${ROUNDS * 2} to play: six to face, and a reserve behind each for the reroll.</p>
   `));
 }
 
@@ -199,7 +199,7 @@ function recordItem(r) {
 }
 
 // ---- live duels --------------------------------------------------------------------
-// Two browsers, one room, the same seven monsters. The server holds the room and decides
+// Two browsers, one room, the same six monsters. The server holds the room and decides
 // what each side is allowed to know: while anyone is still picking it will only say how far
 // the opponent has got, never what they took, because a browser cannot be trusted to hide a
 // number it has been given. So the "waiting" states here are not politeness, they are the
@@ -262,7 +262,7 @@ async function pollRoom() {
   const lastRound = room.round;
   room = { ...room, ...state };
 
-  // A rematch keeps the room and deals a new seven, so the round number is what says "this
+  // A rematch keeps the room and deals a new six, so the round number is what says "this
   // is a different game" rather than the seed, which a re-read could repeat.
   if (state.round !== lastRound) {
     room.shown = null;
@@ -339,7 +339,7 @@ function rematchRow() {
   return `<span class="again">
     <button class="btn${mine ? ' quiet' : ''}" data-act="room-again" ${mine ? 'disabled' : ''}>${label}</button>
     <span class="note">${mine ? 'They will drop straight into the next one.'
-      : theirs ? 'Same room, a new seven.' : `Same room \u00b7 ${esc(room.code)}`}</span>
+      : theirs ? 'Same room, a new six.' : `Same room \u00b7 ${esc(room.code)}`}</span>
   </span>`;
 }
 
@@ -368,7 +368,7 @@ function startPolling() {
   roomTimer = setInterval(pollRoom, POLL_MS);
 }
 
-// How far the other player has got, and nothing else: seven pips, filled as they pick.
+// How far the other player has got, and nothing else: six pips, filled as they pick.
 function rivalStrip() {
   if (!room) return '';
   const them = room.them ?? { joined: false, picked: 0, done: false };
@@ -393,7 +393,7 @@ function duelLobbyView() {
   phase = 'idle';
   render(h(`
     <h1>Duel someone</h1>
-    <p class="lead">You both get the same seven monsters and pick at the same time.
+    <p class="lead">You both get the same six monsters and pick at the same time.
       Neither of you sees the other's score until you have both finished.</p>
     ${genRow()}
     <div class="challenge">
@@ -401,10 +401,10 @@ function duelLobbyView() {
       <div class="gen-list">
         <button type="button" class="aim${roomDraw === 's' ? ' on' : ''}" data-act="room-draw" data-draw="s"
           aria-pressed="${roomDraw === 's' ? 'true' : 'false'}"
-          title="Both of you face the identical seven. The higher total wins outright.">the same seven</button>
+          title="Both of you face the identical six. The higher total wins outright.">the same six</button>
         <button type="button" class="aim${roomDraw === 'r' ? ' on' : ''}" data-act="room-draw" data-draw="r"
           aria-pressed="${roomDraw === 'r' ? 'true' : 'false'}"
-          title="You each get your own seven. Totals would not be comparable, so it is scored on how near each of you came to your own perfect line.">one each</button>
+          title="You each get your own six. Totals would not be comparable, so it is scored on how near each of you came to your own perfect line.">one each</button>
       </div>
       <span class="note">${roomDraw === 's'
         ? 'Same monsters, so the higher total wins outright.'
@@ -559,7 +559,7 @@ function roundView() {
   if (spinning) startReel();
 }
 
-// One sheet: the seven monsters, what you took, and what the line you were chasing would
+// One sheet: the six monsters, what you took, and what the line you were chasing would
 // have taken. `against` is the opponent's finished run in a duel, drawn as a second row of
 // picks on the same sheet so the two are read side by side rather than as two tables.
 function resultSheet(r, perfect, low, against) {
@@ -567,7 +567,7 @@ function resultSheet(r, perfect, low, against) {
     const mine = r.picks[i], top = perfect.picks[i], theirs = against ? against.picks[i] : null;
     // Against the line this run was chasing, for THIS monster. That line is a whole-run
     // optimum and will take a worse stat here to free a better one elsewhere, so it comes
-    // out positive as readily as negative. The seven sum to your total minus the perfect one.
+    // out positive as readily as negative. The six sum to your total minus the perfect one.
     const raw = m.stats[mine] - m.stats[top];
     // Aiming low, sitting UNDER that line is the good direction, so the colour flips.
     const gain = low ? -raw : raw;
@@ -598,7 +598,7 @@ function resultView(r, opts = {}) {
   const span = best.score - worst.score;
   const at = span > 0 ? Math.min(97, Math.max(3, ((total - worst.score) / span) * 100)) : 100;
 
-  // Against a random draw the two totals are not comparable, because one seven can simply
+  // Against a random draw the two totals are not comparable, because one six can simply
   // be worth more than another, so those duels are settled on how near each player came to
   // their OWN perfect line. On a shared draw the totals ARE the comparison, and their score
   // sits on the same track as yours.
@@ -620,7 +620,7 @@ function resultView(r, opts = {}) {
       <span class="duel-line">You <b>${unit(mine)}</b>${apart ? ` <i>${total}</i>` : ''}</span>
       <span class="duel-line">Them <b>${unit(theirs)}</b>${apart ? ` <i>${theirTotal}</i>` : ''}</span>
       <span class="duel-note">${apart
-        ? `You each had your own seven, so this is scored on how near you came to your own ${low ? 'floor' : 'best'}. Room ${esc(against.code)}.`
+        ? `You each had your own six, so this is scored on how near you came to your own ${low ? 'floor' : 'best'}. Room ${esc(against.code)}.`
         : `${low ? 'Lower wins.' : 'Higher wins.'} Room ${esc(against.code)}.`}</span>
     </div>`;
   } else if (shared) {
@@ -812,12 +812,12 @@ function toggleGen(g) {
 
 // A link someone sent. It used to drop you into a step-through that looked exactly like a
 // new game, so a shared link read as "it just opens the page". Show the finished run
-// instead, and offer the same seven monsters as a challenge.
+// instead, and offer the same six monsters as a challenge.
 function showShared(code) {
   let decoded;
-  try { decoded = decodeShare(code); } catch { return badLink(); }
+  try { decoded = decodeShare(code); } catch (err) { return badLink(err); }
   if (decoded.picks.length !== ROUNDS) return badLink();
-  // rebuildRun, not drawMonsters: a run that spent its reroll faced a different seven, and
+  // rebuildRun, not drawMonsters: a run that spent its reroll faced a different six, and
   // redrawing without it would show picks against monsters that were never on the table.
   const theirs = rebuildRun(deck, decoded);
   leaveRoom();
@@ -825,15 +825,22 @@ function showShared(code) {
   resultView(theirs, { stored: false, shared: true });
 }
 
-function badLink() {
+function badLink(err) {
+  // A link from before Speed was dropped (ADR-019) is well formed but means something else now.
+  const old = err && err.message === OLD_SHARE_MESSAGE;
   render(h(`<h1>That link did not work</h1>
-    <p class="lead">It is not a run this game can read. It may have been cut short when it was copied.</p>
+    <p class="lead">${old
+      ? "This run is from the old seven-stat version and can't be shown."
+      : 'It is not a run this game can read. It may have been cut short when it was copied.'}</p>
     <div class="row"><button class="btn" data-nav="home">Play</button></div>`));
 }
 
 function startReplay(code) {
   let decoded;
-  try { decoded = decodeShare(code); } catch { alert('That link is not a valid run.'); return startOrBlock(); }
+  try { decoded = decodeShare(code); } catch (err) {
+    if (err.message === OLD_SHARE_MESSAGE) return badLink(err);
+    alert('That link is not a valid run.'); return startOrBlock();
+  }
   const rebuilt = rebuildRun(deck, { ...decoded, picks: [] });
   const monsters = rebuilt.monsters;
   const stored = loadRuns(storage).find(x => x.seed === decoded.seed && x.picks.join() === decoded.picks.join());

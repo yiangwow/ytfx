@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import {
-  STATS, STAT_KEYS, ROUNDS, mulberry32, drawMonsters,
+  STATS, STAT_KEYS, ROUNDS, OLD_SHARE_MESSAGE, mulberry32, drawMonsters,
   newRun, currentMonster, freeStats, pick, isComplete, score, valueOf,
   bestAssignment, worstAssignment, encodeShare, decodeShare, randomSeed, AIM_HIGH, AIM_LOW, outcome,
   canReroll, reroll, rebuildRun, dealMonsters,
@@ -11,13 +11,13 @@ import {
 const deck = JSON.parse(readFileSync(new URL('./fixtures/mhstats-deck.json', import.meta.url), 'utf8'));
 
 describe('mhstats game: stats and rng', () => {
-  it('exposes the seven stats in spec order', () => {
+  it('exposes the six stats in spec order', () => {
     // The keys are what share codes and saved runs are written in, so they are frozen even
     // when a label changes: 'wil' reads as "Resist" now, because next to Temper the old
     // "Will" read as a second word for temperament rather than shrugging off status.
-    expect(STAT_KEYS).toEqual(['hp', 'atk', 'def', 'spd', 'wil', 'siz', 'tmp']);
-    expect(STATS.map(s => s.label)).toEqual(['HP', 'Attack', 'Defense', 'Speed', 'Resist', 'Size', 'Temper']);
-    expect(ROUNDS).toBe(7);
+    expect(STAT_KEYS).toEqual(['hp', 'atk', 'def', 'wil', 'siz', 'tmp']);
+    expect(STATS.map(s => s.label)).toEqual(['HP', 'Attack', 'Defense', 'Resist', 'Size', 'Temper']);
+    expect(ROUNDS).toBe(6);
   });
 
   it('explains every stat in a sentence', () => {
@@ -38,11 +38,11 @@ describe('mhstats game: stats and rng', () => {
 });
 
 describe('mhstats game: drawMonsters', () => {
-  it('draws seven distinct monsters deterministically for a seed', () => {
+  it('draws six distinct monsters deterministically for a seed', () => {
     const a = drawMonsters(deck, 123);
     const b = drawMonsters(deck, 123);
-    expect(a).toHaveLength(7);
-    expect(new Set(a.map(m => m.id)).size).toBe(7);
+    expect(a).toHaveLength(6);
+    expect(new Set(a.map(m => m.id)).size).toBe(6);
     expect(a.map(m => m.id)).toEqual(b.map(m => m.id));
   });
 
@@ -53,17 +53,17 @@ describe('mhstats game: drawMonsters', () => {
   });
 
   it('throws when the deck is smaller than the draw', () => {
-    expect(() => drawMonsters({ monsters: deck.monsters.slice(0, 3) }, 1)).toThrow(/at least 7/);
-    // A run also needs a reserve behind each monster, so fourteen is the real floor.
-    expect(() => newRun({ monsters: deck.monsters.slice(0, 13) }, 1)).toThrow(/at least 14/);
+    expect(() => drawMonsters({ monsters: deck.monsters.slice(0, 3) }, 1)).toThrow(/at least 6/);
+    // A run also needs a reserve behind each monster, so twelve is the real floor.
+    expect(() => newRun({ monsters: deck.monsters.slice(0, 11) }, 1)).toThrow(/at least 12/);
   });
 });
 
 describe('mhstats game: run and picks', () => {
-  it('starts with seven monsters, no picks, first monster current', () => {
+  it('starts with six monsters, no picks, first monster current', () => {
     const run = newRun(deck, 7);
     expect(run.seed).toBe(7);
-    expect(run.monsters).toHaveLength(7);
+    expect(run.monsters).toHaveLength(6);
     expect(run.picks).toEqual([]);
     expect(currentMonster(run)).toBe(run.monsters[0]);
     expect(freeStats(run)).toEqual(STAT_KEYS);
@@ -87,7 +87,7 @@ describe('mhstats game: run and picks', () => {
     expect(() => pick(run, 'nope')).toThrow(/unknown stat/);
   });
 
-  it('completes after seven picks and rejects an eighth', () => {
+  it('completes after six picks and rejects a seventh', () => {
     let run = newRun(deck, 7);
     for (const k of STAT_KEYS) run = pick(run, k);
     expect(isComplete(run)).toBe(true);
@@ -102,35 +102,34 @@ describe('mhstats game: run and picks', () => {
 describe('mhstats game: assignments', () => {
   // Two monsters that share a strong stat force a real trade-off.
   const tiny = [
-    { id: 'a', stats: { hp: 90, atk: 10, def: 10, spd: 10, wil: 10, siz: 10, tmp: 10 } },
-    { id: 'b', stats: { hp: 80, atk: 70, def: 10, spd: 10, wil: 10, siz: 10, tmp: 10 } },
-    { id: 'c', stats: { hp: 10, atk: 10, def: 60, spd: 10, wil: 10, siz: 10, tmp: 10 } },
-    { id: 'd', stats: { hp: 10, atk: 10, def: 10, spd: 50, wil: 10, siz: 10, tmp: 10 } },
-    { id: 'e', stats: { hp: 10, atk: 10, def: 10, spd: 10, wil: 40, siz: 10, tmp: 10 } },
-    { id: 'f', stats: { hp: 10, atk: 10, def: 10, spd: 10, wil: 10, siz: 30, tmp: 10 } },
-    { id: 'g', stats: { hp: 10, atk: 10, def: 10, spd: 10, wil: 10, siz: 10, tmp: 20 } },
+    { id: 'a', stats: { hp: 90, atk: 10, def: 10, wil: 10, siz: 10, tmp: 10 } },
+    { id: 'b', stats: { hp: 80, atk: 70, def: 10, wil: 10, siz: 10, tmp: 10 } },
+    { id: 'c', stats: { hp: 10, atk: 10, def: 60, wil: 10, siz: 10, tmp: 10 } },
+    { id: 'e', stats: { hp: 10, atk: 10, def: 10, wil: 40, siz: 10, tmp: 10 } },
+    { id: 'f', stats: { hp: 10, atk: 10, def: 10, wil: 10, siz: 30, tmp: 10 } },
+    { id: 'g', stats: { hp: 10, atk: 10, def: 10, wil: 10, siz: 10, tmp: 20 } },
   ];
 
   it('bestAssignment finds the optimum', () => {
     const best = bestAssignment(tiny);
-    expect(best.score).toBe(360);
-    expect(best.picks).toEqual(['hp', 'atk', 'def', 'spd', 'wil', 'siz', 'tmp']);
-    expect(new Set(best.picks).size).toBe(7);
+    expect(best.score).toBe(310);
+    expect(best.picks).toEqual(['hp', 'atk', 'def', 'wil', 'siz', 'tmp']);
+    expect(new Set(best.picks).size).toBe(6);
   });
 
   it('bestAssignment beats greedy when greedy is wrong', () => {
     const trap = tiny.map(m => ({ ...m, stats: { ...m.stats } }));
-    trap[0].stats = { hp: 90, atk: 85, def: 10, spd: 10, wil: 10, siz: 10, tmp: 10 };
-    trap[1].stats = { hp: 89, atk: 10, def: 10, spd: 10, wil: 10, siz: 10, tmp: 10 };
+    trap[0].stats = { hp: 90, atk: 85, def: 10, wil: 10, siz: 10, tmp: 10 };
+    trap[1].stats = { hp: 89, atk: 10, def: 10, wil: 10, siz: 10, tmp: 10 };
     const best = bestAssignment(trap);
-    expect(best.score).toBe(85 + 89 + 60 + 50 + 40 + 30 + 20);
+    expect(best.score).toBe(85 + 89 + 60 + 40 + 30 + 20);
     expect(best.picks[0]).toBe('atk');
     expect(best.picks[1]).toBe('hp');
   });
 
   it('worstAssignment is the minimum and never above best', () => {
     const worst = worstAssignment(tiny);
-    expect(worst.score).toBe(70);
+    expect(worst.score).toBe(60);
     expect(worst.score).toBeLessThanOrEqual(bestAssignment(tiny).score);
   });
 
@@ -146,10 +145,10 @@ describe('mhstats game: assignments', () => {
 describe('mhstats game: share codes', () => {
   it('round-trips a complete run', () => {
     let run = newRun(deck, 4000000000);
-    for (const k of ['tmp', 'siz', 'wil', 'spd', 'def', 'atk', 'hp']) run = pick(run, k);
+    for (const k of ['tmp', 'siz', 'wil', 'def', 'atk', 'hp']) run = pick(run, k);
     const code = encodeShare(run);
-    expect(code).toMatch(/^[0-9a-z]+\.[0-6]{7}$/);
-    expect(decodeShare(code)).toEqual({ seed: 4000000000, picks: ['tmp', 'siz', 'wil', 'spd', 'def', 'atk', 'hp'], mask: ALL_GENS, aim: AIM_HIGH, rerollAt: null });
+    expect(code).toMatch(/^[0-9a-z]+\.[0-5]{6}$/);
+    expect(decodeShare(code)).toEqual({ seed: 4000000000, picks: ['tmp', 'siz', 'wil', 'def', 'atk', 'hp'], mask: ALL_GENS, aim: AIM_HIGH, rerollAt: null });
   });
 
   it('round-trips a partial run', () => {
@@ -160,9 +159,20 @@ describe('mhstats game: share codes', () => {
   it('rejects malformed codes', () => {
     expect(() => decodeShare('')).toThrow(/malformed/);
     expect(() => decodeShare('12.9')).toThrow(/malformed/);        // 9 is not a stat index
-    expect(() => decodeShare('12.01234567')).toThrow(/malformed/); // 7 is not a stat index
+    expect(() => decodeShare('12.01234567')).toThrow(/malformed/); // 7 was never a stat index
     expect(() => decodeShare('12.00000000')).toThrow(/too many/);  // 8 picks, all valid digits
     expect(() => decodeShare('zz.001122')).toThrow(/duplicate/);   // right length, repeated picks
+  });
+
+  // ADR-019: codes written when Speed was a stat carry seven picks (or a digit 6) and the
+  // digits after the old Speed slot would silently mean a different stat. They get their
+  // own error so the page can say so, rather than "malformed" or a wrong run.
+  it('refuses a seven-stat share code with its own error', () => {
+    expect(() => decodeShare('12.0123456')).toThrow(OLD_SHARE_MESSAGE);
+    expect(() => decodeShare('zz.6543210.3.h2')).toThrow(OLD_SHARE_MESSAGE);
+    expect(() => decodeShare('12.6')).toThrow(OLD_SHARE_MESSAGE);      // 6 named Temper, now no stat
+    expect(() => decodeShare('12.012345.3.h6')).toThrow(/reroll/);     // no sixth-index reroll slot
+    expect(decodeShare('12.012345').picks).toHaveLength(6);             // a six-stat code is fine
   });
 
   it('randomSeed is a 32-bit unsigned integer', () => {
@@ -181,18 +191,18 @@ describe('mhstats game: generation filter', () => {
     expect(maskToGens(gensToMask([1, 5]))).toEqual([1, 5]);
   });
 
-  // One reroll per run. The reserve is dealt up front with the other seven, so a rerolled
+  // One reroll per run. The reserve is dealt up front with the other six, so a rerolled
   // run is still decided entirely by its seed, mask and the position the reroll was spent
   // on -- which is what lets a share link and a duel opponent rebuild it exactly.
   describe('the reroll', () => {
-    it('deals a reserve behind every one of the seven', () => {
+    it('deals a reserve behind every one of the six', () => {
       const { monsters, reserves } = dealMonsters(deck, 4242, ALL_GENS);
-      expect(monsters).toHaveLength(7);
-      expect(reserves).toHaveLength(7);
-      // Fourteen distinct monsters: no reserve repeats a monster you are already facing,
+      expect(monsters).toHaveLength(6);
+      expect(reserves).toHaveLength(6);
+      // Twelve distinct monsters: no reserve repeats a monster you are already facing,
       // and no two slots share a reserve.
       const all = [...monsters, ...reserves].map(m => m.id);
-      expect(new Set(all).size).toBe(14);
+      expect(new Set(all).size).toBe(12);
     });
 
     // One shared reserve would have made the reroll the same monster wherever it was spent,
@@ -200,12 +210,12 @@ describe('mhstats game: generation filter', () => {
     it('gives a different monster depending on where it is spent', () => {
       const base = newRun(deck, 4242, ALL_GENS, AIM_HIGH);
       const got = [];
-      for (let at = 0; at < 7; at++) {
+      for (let at = 0; at < 6; at++) {
         let run = base;
         for (let i = 0; i < at; i++) run = pick(run, STAT_KEYS[i]);
         got.push(reroll(run).monsters[at].id);
       }
-      expect(new Set(got).size).toBe(7);
+      expect(new Set(got).size).toBe(6);
     });
 
     it('swaps the reserve in for the monster on the table', () => {
@@ -242,7 +252,7 @@ describe('mhstats game: generation filter', () => {
       run = pick(run, 'hp');
       run = pick(run, 'atk');
       run = reroll(run);
-      for (const k of ['def', 'spd', 'wil', 'siz', 'tmp']) run = pick(run, k);
+      for (const k of ['def', 'wil', 'siz', 'tmp']) run = pick(run, k);
 
       const decoded = decodeShare(encodeShare(run));
       expect(decoded.rerollAt).toBe(2);
@@ -259,7 +269,7 @@ describe('mhstats game: generation filter', () => {
       expect(rebuildRun(deck, decoded).monsters.map(m => m.id)).toEqual(run.monsters.map(m => m.id));
     });
 
-    // Without the reroll position a code rebuilds a DIFFERENT seven, and the picks stop
+    // Without the reroll position a code rebuilds a DIFFERENT six, and the picks stop
     // describing the run that was played.
     it('changes the monsters the code describes', () => {
       let a = newRun(deck, 4242, ALL_GENS, AIM_HIGH);
@@ -278,12 +288,12 @@ describe('mhstats game: generation filter', () => {
 
   it('draws only from the selected generations', () => {
     const run = newRun(deck, 42, gensToMask([1]));
-    expect(run.monsters).toHaveLength(7);
+    expect(run.monsters).toHaveLength(6);
     for (const m of run.monsters) expect(m.gen).toBe(1);
   });
 
-  it('refuses a selection that cannot fill seven slots', () => {
-    expect(() => newRun(deck, 1, gensToMask([5]))).toThrow(/at least 14/);
+  it('refuses a selection that cannot fill six slots', () => {
+    expect(() => newRun(deck, 1, gensToMask([5]))).toThrow(/at least 12/);
   });
 
   // The same seed over a different selection is a different run, so the mask has to
@@ -293,12 +303,12 @@ describe('mhstats game: generation filter', () => {
     for (const k of STAT_KEYS) run = pick(run, k);
     const decoded = decodeShare(encodeShare(run));
     expect(decoded.mask).toBe(gensToMask([1]));
-    expect(drawMonsters(deck, decoded.seed, 7, decoded.mask).map(m => m.id))
+    expect(drawMonsters(deck, decoded.seed, 6, decoded.mask).map(m => m.id))
       .toEqual(run.monsters.map(m => m.id));
   });
 
   it('treats a code with no mask segment as every generation', () => {
-    expect(decodeShare('12.0123456').mask).toBe(ALL_GENS);
+    expect(decodeShare('12.012345').mask).toBe(ALL_GENS);
   });
 
   // The aim decides whether a run is judged against the best line or the worst, so a
@@ -319,19 +329,19 @@ describe('mhstats game: generation filter', () => {
   });
 
   it('reads a code written before the aim existed as aiming high', () => {
-    expect(decodeShare('12.0123456').aim).toBe(AIM_HIGH);
-    expect(decodeShare('12.0123456.5').aim).toBe(AIM_HIGH);
+    expect(decodeShare('12.012345').aim).toBe(AIM_HIGH);
+    expect(decodeShare('12.012345.5').aim).toBe(AIM_HIGH);
   });
 
   it('rejects an unknown aim', () => {
-    expect(() => decodeShare('12.0123456.5.x')).toThrow(/malformed/);
+    expect(() => decodeShare('12.012345.5.x')).toThrow(/malformed/);
   });
 
   // The old link challenge wrote a draw character after the aim. Rooms replaced it, but
   // codes carrying it are still out there and must not be refused.
   it('still reads a code that carries the retired draw character', () => {
-    expect(decodeShare('12.0123456.5.hr').aim).toBe(AIM_HIGH);
-    expect(decodeShare('12.0123456.5.lr').aim).toBe(AIM_LOW);
+    expect(decodeShare('12.012345.5.hr').aim).toBe(AIM_HIGH);
+    expect(decodeShare('12.012345.5.lr').aim).toBe(AIM_LOW);
   });
 
   it('judges a run against the line it was aiming for', () => {
@@ -348,7 +358,7 @@ describe('mhstats game: generation filter', () => {
   });
 
   it('scores a perfect run at 100% whichever way it aimed', () => {
-    const monsters = drawMonsters(deck, 123, 7, ALL_GENS);
+    const monsters = drawMonsters(deck, 123, 6, ALL_GENS);
     for (const aim of [AIM_HIGH, AIM_LOW]) {
       const base = { seed: 123, mask: ALL_GENS, aim, monsters, picks: [] };
       const perfect = aim === AIM_LOW ? worstAssignment(monsters) : bestAssignment(monsters);
@@ -357,7 +367,7 @@ describe('mhstats game: generation filter', () => {
   });
 
   it('rejects an out-of-range mask', () => {
-    expect(() => decodeShare('12.0123456.0')).toThrow(/generation mask/);
-    expect(() => decodeShare('12.0123456.zz')).toThrow(/generation mask/);
+    expect(() => decodeShare('12.012345.0')).toThrow(/generation mask/);
+    expect(() => decodeShare('12.012345.zz')).toThrow(/generation mask/);
   });
 });

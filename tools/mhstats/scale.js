@@ -27,7 +27,7 @@ export const STAT_DEFS = [
   // game's median puts every monster on "multiples of a typical monster of its era", and
   // ranking those multiples keeps the siege monsters from compressing everyone else.
   { key: 'hp', label: 'HP', parts: [{ input: 'base_hp', eraRank: true }] },
-  // Attack has NO source input, for the same reason as Speed. Two published figures were
+  // Attack has NO source input. Two published figures were
   // tried and both were rejected. The enrage attack multiplier measures how much a monster
   // GAINS when angry, and ranked Dodogama beside Alatreon. Per-move damage from the game
   // files looked like the fix and was not: it scored Great Jagras above Teostra, put
@@ -39,13 +39,6 @@ export const STAT_DEFS = [
   // including Fatalis, Dalamadur and Jhen Mohran were pinned at the floor. Inverted,
   // because a low hitzone means a hard monster to hurt.
   { key: 'def', label: 'Defense', parts: [{ input: 'hitzone_mean_raw', invert: true, global: true }] },
-  // Speed has NO source input. No mainline game publishes an absolute movement speed
-  // (verified across all seven sources and the full Rise data dump, where the only
-  // move_speed field is populated for Zinogre alone). The enrage motion multiplier was
-  // tried and rejected: it measures how much a monster speeds up when angry, which is
-  // largest for slow ones, and it ranked Basarios and Khezu as the fastest in the game.
-  // Every Speed value is therefore a rating, carried in data/ratings.json with a reason.
-  { key: 'spd', label: 'Speed', parts: [] },
   { key: 'wil', label: 'Resist', parts: [{ input: 'tolerance_sum', global: true }] },
   { key: 'siz', label: 'Size', parts: [{ input: 'size_base', log: true, global: true }] },
   // Temper has NO source input, the fourth stat to lose one. It was the mean of "snaps

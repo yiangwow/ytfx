@@ -49,7 +49,7 @@ for (const k of KEYS) {
 // ---- 2. Variants against their base species ---------------------------------------
 // A Deviant, Apex, Risen or subspecies form is a harder version of the base. Scoring
 // BELOW its base on a combat stat is nearly always an error, not a design choice.
-const COMBAT = ['hp', 'atk', 'def', 'spd', 'wil', 'tmp'];
+const COMBAT = ['hp', 'atk', 'def', 'wil', 'tmp'];
 let variantChecks = 0;
 const variantIssues = [];
 for (const entry of roster) {
@@ -123,11 +123,6 @@ const EXPECT = [
   ['atk', 'brachydios', 0.6, 1, 'slime detonations on top of heavy punches'],
   ['atk', 'great-jagras', 0, 0.2, 'a starter monster'],
   ['atk', 'kulu-ya-ku', 0, 0.3, 'an early-game bird wyvern'],
-  ['spd', 'nargacuga', 0.9, 1, 'the speed archetype of the series'],
-  ['spd', 'rajang', 0.85, 1, 'sprints, leaps and punches in flurries'],
-  ['spd', 'glavenus', 0.6, 1, 'huge tail, fast swings: bulk is not slowness'],
-  ['spd', 'zorah-magdaros', 0, 0.05, 'a walking landmass'],
-  ['spd', 'basarios', 0, 0.15, 'mostly buried or stationary'],
   // Defense is how hard a monster is to DAMAGE, which is not the same as how armoured it
   // looks. Kirin has some of the lowest hitzones in the series despite being a slender
   // horse, and Fatalis is mid because its head is soft and that is what hunters hit.

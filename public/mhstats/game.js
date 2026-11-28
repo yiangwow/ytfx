@@ -7,7 +7,6 @@ export const STATS = [
   { key: 'hp', label: 'HP', help: 'How much punishment it takes before it goes down.' },
   { key: 'atk', label: 'Attack', help: 'How hard a hit lands when it connects.' },
   { key: 'def', label: 'Defense', help: 'How well its hide turns damage away.' },
-  { key: 'spd', label: 'Speed', help: 'How quickly it moves and swings.' },
   { key: 'wil', label: 'Resist', help: 'How well it shrugs off poison, paralysis, sleep and stun. The highest scores belong to monsters that cannot be afflicted at all.' },
   { key: 'siz', label: 'Size', help: 'How long it measures, nose to tail.' },
   { key: 'tmp', label: 'Temper', help: 'How aggressive it is, and how long it stays that way.' },
@@ -68,14 +67,14 @@ export function valueOf(monster, statKey) {
 
 // Which way a run is trying to go. HIGH is the original game: give each monster the
 // biggest stat you can. LOW inverts the whole thing, so a run is judged against the worst
-// line those seven monsters allow rather than the best.
+// line those six monsters allow rather than the best.
 export const AIM_HIGH = 'h';
 export const AIM_LOW = 'l';
 export const AIMS = [AIM_HIGH, AIM_LOW];
 export const isAim = a => AIMS.includes(a);
 
 
-// A run is dealt ROUNDS * 2 monsters: seven to face, and a separate reserve standing behind
+// A run is dealt ROUNDS * 2 monsters: six to face, and a separate reserve standing behind
 // EACH of them. One shared reserve would have made the reroll the same monster wherever it
 // was spent, which is a fact to learn rather than a risk to take; a reserve per slot means
 // you are always trading a monster you can see for one you cannot.
@@ -110,7 +109,7 @@ export function reroll(run) {
 }
 
 // Rebuild a run from what a share code or a duel room carries. Everything but the picks is
-// derived, so the same seed, mask and reroll index always give the same seven monsters.
+// derived, so the same seed, mask and reroll index always give the same six monsters.
 export function rebuildRun(deck, { seed, mask = ALL_GENS, aim = AIM_HIGH, rerollAt = null, picks = [] }) {
   const { monsters, reserves } = dealMonsters(deck, seed, mask);
   if (rerollAt !== null && rerollAt !== undefined) monsters[rerollAt] = reserves[rerollAt];
@@ -156,7 +155,7 @@ export function outcome(run) {
   return { total, best, worst, perfect, against, pct, low };
 }
 
-// Enumerate every ordering of the stat keys (7! = 5040) and keep the extreme.
+// Enumerate every ordering of the stat keys (6! = 720) and keep the extreme.
 // Greedy is wrong here: taking each monster's best free stat in turn can strand
 // a later monster on a stat it is bad at.
 function extremeAssignment(monsters, better) {
@@ -191,7 +190,7 @@ export function worstAssignment(monsters) {
 
 // Share code: seed in base 36, a dot, one digit per pick (index into STAT_KEYS), then
 // optionally a dot and the generation mask. The mask MUST travel with the code: the same
-// seed over a different generation selection draws a different seven monsters. A two-part
+// seed over a different generation selection draws a different six monsters. A two-part
 // code predates the filter and means every generation.
 export function encodeShare(run) {
   const base = `${run.seed.toString(36)}.${run.picks.map(k => STAT_KEYS.indexOf(k)).join('')}`;
@@ -199,7 +198,7 @@ export function encodeShare(run) {
   const aim = run.aim ?? AIM_HIGH;
   // The fourth field is the aim, optionally followed by the position a reroll was spent on.
   // A reroll changes which monsters the run faced, so a code without it rebuilds a
-  // different seven and the picks stop meaning anything.
+  // different six and the picks stop meaning anything.
   const at = run.rerollAt;
   const flags = `${aim}${at === null || at === undefined ? '' : at}`;
   // The mask has to be written whenever the flags are, even at its default: a three-part
@@ -209,12 +208,18 @@ export function encodeShare(run) {
   return mask === ALL_GENS ? base : `${base}.${mask.toString(36)}`;
 }
 
+// Thrown for a code written when the game had seven stats (ADR-019). Those carry seven
+// picks, or a digit 6 that no longer names a stat, and the picks after the old Speed digit
+// would read as the wrong stats, so they are refused rather than guessed at.
+export const OLD_SHARE_MESSAGE = 'old share code';
+
 export function decodeShare(str) {
   const m = /^([0-9a-z]+)\.([0-6]*)(?:\.([0-9a-z]+))?(?:\.([hl](?:[sr]|[0-6])?))?$/.exec(String(str || ''));
   if (!m) throw new Error('malformed share code');
   const seed = parseInt(m[1], 36);
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xFFFFFFFF) throw new Error('bad seed');
   const digits = m[2].split('').map(Number);
+  if (digits.length === ROUNDS + 1 || digits.some(d => d >= ROUNDS)) throw new Error(OLD_SHARE_MESSAGE);
   if (digits.length > ROUNDS) throw new Error('too many picks');
   if (new Set(digits).size !== digits.length) throw new Error('duplicate picks');
   let mask = ALL_GENS;
@@ -230,6 +235,7 @@ export function decodeShare(str) {
   if (!isAim(aim)) throw new Error('bad aim');
   const tail = flags[1];
   const rerollAt = tail !== undefined && /[0-6]/.test(tail) ? Number(tail) : null;
+  if (rerollAt !== null && rerollAt >= ROUNDS) throw new Error('bad reroll position');
   return { seed, picks: digits.map(d => STAT_KEYS[d]), mask, aim, rerollAt };
 }
 

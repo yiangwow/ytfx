@@ -9,17 +9,17 @@
 // not send the opponent's picks until both are done. Until then it sends a count.
 
 export const ROOM_TTL_MS = 30 * 60 * 1000;   // idle rooms are swept after half an hour
-export const ROUNDS = 7;
 export const MAX_PLAYERS = 2;
 // No O/0 or I/1: the code gets read aloud and typed in by hand.
 export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const CODE_LENGTH = 4;
 
-export const STATS = ['hp', 'atk', 'def', 'spd', 'wil', 'siz', 'tmp'];
+export const STATS = ['hp', 'atk', 'def', 'wil', 'siz', 'tmp'];
+export const ROUNDS = STATS.length;
 export const AIMS = ['h', 'l'];
-// How a room deals its two players. SAME gives them one set of seven monsters, so the
+// How a room deals its two players. SAME gives them one set of six monsters, so the
 // totals are comparable outright. RANDOM gives each their own, which makes the totals
-// meaningless against each other -- one seven can simply be worth more -- so the client
+// meaningless against each other -- one six can simply be worth more -- so the client
 // settles those on how near each player came to their own perfect line.
 export const DRAWS = ['s', 'r'];
 export const ALL_GENS = 0b111111;
@@ -60,7 +60,7 @@ export function createStore({ now = () => Date.now(), random = Math.random } = {
   }
 
   function addPlayer(room) {
-    // On a random draw every player carries their own seven, so the seed is per player.
+    // On a random draw every player carries their own six, so the seed is per player.
     const player = {
       id: makeId(), seed: room.draw === 'r' ? makeSeed() : room.seed,
       picks: [], done: false, wantsAgain: false, rerollAt: null, joinedAt: now(),
@@ -120,7 +120,7 @@ export function createStore({ now = () => Date.now(), random = Math.random } = {
     return room;
   }
 
-  // A rematch keeps the room and both players, and deals a new seven. It only happens once
+  // A rematch keeps the room and both players, and deals a new six. It only happens once
   // BOTH have asked: restarting the moment one player clicks would wipe the result screen
   // out from under the other before they had finished reading it.
   function again(code, playerId) {
@@ -151,12 +151,12 @@ export function createStore({ now = () => Date.now(), random = Math.random } = {
     room.touchedAt = now();
     return {
       code: room.code,
-      // Your own seven. On a same draw this is the room's; on a random one it is yours.
+      // Your own six. On a same draw this is the room's; on a random one it is yours.
       seed: you.seed,
       mask: room.mask,
       aim: room.aim,
       draw: room.draw,
-      // Bumped by a rematch. The clients watch it to know a new seven has been dealt, which
+      // Bumped by a rematch. The clients watch it to know a new six has been dealt, which
       // is also how they tell a fresh round from the one they are still looking at.
       round: room.round,
       bothDone,

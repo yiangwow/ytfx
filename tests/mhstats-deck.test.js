@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'fs';
 
 const deck = JSON.parse(readFileSync(new URL('../public/mhstats/deck.json', import.meta.url), 'utf8'));
-const KEYS = ['hp', 'atk', 'def', 'spd', 'wil', 'siz', 'tmp'];
+const KEYS = ['hp', 'atk', 'def', 'wil', 'siz', 'tmp'];
 
 describe('mhstats deck', () => {
   it('holds the whole roster with unique ids', () => {
@@ -10,7 +10,7 @@ describe('mhstats deck', () => {
     expect(new Set(deck.monsters.map(m => m.id)).size).toBe(252);
   });
 
-  it('declares the seven stats and the scale', () => {
+  it('declares the six stats and the scale', () => {
     expect(deck.statMax).toBe(300);
     expect(deck.stats.map(s => s.key)).toEqual(KEYS);
   });
@@ -34,11 +34,11 @@ describe('mhstats deck', () => {
       expect(typeof m.debut, `${m.id} debut game`).toBe('string');
       counts.set(m.gen, (counts.get(m.gen) ?? 0) + 1);
     }
-    // Every generation must be playable on its own: seven monsters to face plus a reserve
+    // Every generation must be playable on its own: six monsters to face plus a reserve
     // standing behind each for the reroll, otherwise the filter can offer a selection that
     // cannot start a game. The smallest generation has 21, so there is room to spare.
     for (const g of [1, 2, 3, 4, 5, 6]) {
-      expect(counts.get(g) ?? 0, `generation ${g} pool`).toBeGreaterThanOrEqual(14);
+      expect(counts.get(g) ?? 0, `generation ${g} pool`).toBeGreaterThanOrEqual(12);
     }
   });
 

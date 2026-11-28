@@ -53,7 +53,7 @@ try {
   await page.click('.plate');
   await page.waitForSelector('.plate.settled');
   check(await page.$eval('.specimen .name', el => el.textContent.trim().length > 0), 'stopping names a monster');
-  check(await page.$$eval('.entry:not([disabled])', els => els.length) === 7, 'seven stats open up');
+  check(await page.$$eval('.entry:not([disabled])', els => els.length) === 6, 'six stats open up');
 
   // The plate clips what overflows it, so a render taller than its 4:3 box loses its body.
   // Measured against the tallest portrait in the deck rather than whatever was drawn.
@@ -68,12 +68,12 @@ try {
   if (SHOT) await page.screenshot({ path: '/tmp/mhstats-2-settled.png', fullPage: true });
 
   // Play the run out, always taking the first free stat.
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 6; i++) {
     const open = await page.$$('.entry:not([disabled])');
-    check(open.length === 7 - i, `monster ${i + 1} offers ${7 - i} free stats`);
+    check(open.length === 6 - i, `monster ${i + 1} offers ${6 - i} free stats`);
     await open[0].click();
     await wait(90);
-    if (i < 6) {
+    if (i < 5) {
       await page.waitForSelector('.plate.spinning');
       await page.click('.plate');
       await page.waitForSelector('.plate.settled');
@@ -85,7 +85,7 @@ try {
   const ceiling = await page.$eval(".range-best b", el => parseInt(el.textContent, 10));
   check(Number.isInteger(total) && total > 0, `the run scores (${total})`);
   check(ceiling >= total, `the best possible (${ceiling}) is at least the score (${total})`);
-  check((await page.$$('table.sheet tbody tr')).length === 7, 'the result lists seven monsters');
+  check((await page.$$('table.sheet tbody tr')).length === 6, 'the result lists six monsters');
   if (SHOT) await page.screenshot({ path: '/tmp/mhstats-3-result.png', fullPage: true });
 
   // Runs are kept, and a replay reproduces the score exactly.
@@ -124,7 +124,7 @@ try {
   // which is status and which is aggression, and every header has to carry the same text.
   const key = await page.$$eval('.statkey > div', els =>
     els.map(d => [d.querySelector('dt').textContent, d.querySelector('dd').textContent]));
-  check(key.length === 7, `the stat key explains all seven stats (${key.length})`);
+  check(key.length === 6, `the stat key explains all six stats (${key.length})`);
   const resist = key.find(([t]) => t === 'Resist');
   const temper = key.find(([t]) => t === 'Temper');
   check(!!resist && /poison/i.test(resist[1]), 'Resist is explained as shrugging off status');
@@ -162,7 +162,7 @@ try {
     await page.screenshot({ path: '/tmp/mhstats-5-round-desktop.png', fullPage: true });
   }
 
-  // Play a whole run: stop the reel, take a free stat, seven times.
+  // Play a whole run: stop the reel, take a free stat, six times.
   const takeOne = async (pg, nth = 0) => {
     await pg.waitForSelector('.plate.spinning', { timeout: 8000 });
     await pg.click('.plate');
@@ -175,7 +175,7 @@ try {
     await wait(120);
   };
   const playOut = async (pg, offset = 0) => {
-    for (let i = 0; i < 7; i++) await takeOne(pg, offset + i);
+    for (let i = 0; i < 6; i++) await takeOne(pg, offset + i);
     await pg.waitForSelector('.verdict-score b', { timeout: 8000 });
   };
 
@@ -230,9 +230,9 @@ try {
   const hostDealt = await host.waitForSelector('.plate', { timeout: 12000 }).then(() => true).catch(() => false);
   check(hostDealt, 'the host starts too, without needing a refresh');
 
-  const sameSeven = await Promise.all([host, guest].map(pg =>
+  const sameSix = await Promise.all([host, guest].map(pg =>
     pg.$eval('.plate img', el => el.getAttribute('src'))));
-  check(!!sameSeven[0], 'both players are looking at a monster');
+  check(!!sameSix[0], 'both players are looking at a monster');
 
   for (let i = 0; i < 3; i++) await takeOne(guest, 0);
   await wait(2400);
@@ -242,10 +242,10 @@ try {
     scoreShown: !!document.querySelector('.duel-line, .duel-verdict'),
   }));
   check(midway.pips === 3, `the opponent's progress shows as pips (${midway.pips} of 3)`);
-  check(/3 of 7/.test(midway.state), `and in words (${midway.state})`);
+  check(/3 of 6/.test(midway.state), `and in words (${midway.state})`);
   check(!midway.scoreShown, 'but their score is not shown while they are still picking');
 
-  for (let i = 0; i < 4; i++) await takeOne(guest, 0);
+  for (let i = 0; i < 3; i++) await takeOne(guest, 0);
   await wait(2400);
   const guestDone = await host.evaluate(() => ({
     state: document.querySelector('.rival-state')?.textContent ?? '',
@@ -261,7 +261,7 @@ try {
   check(/Waiting/.test(waiting.heading), `the finished player waits (${waiting.heading})`);
   check(!waiting.revealed, 'and cannot see the result before the other is done either');
 
-  for (let i = 0; i < 7; i++) await takeOne(host, 3);
+  for (let i = 0; i < 6; i++) await takeOne(host, 3);
   await wait(3000);
   const readEnd = pg => pg.evaluate(() => ({
     verdict: document.querySelector('.duel-verdict')?.textContent?.trim() ?? '',
@@ -309,7 +309,7 @@ try {
     stillResult: !!document.querySelector('.verdict-score b'),
     picked: document.querySelectorAll('.entry.filled').length,
   }))));
-  check(second[0].board && second[1].board, 'accepting deals both players a fresh seven');
+  check(second[0].board && second[1].board, 'accepting deals both players a fresh six');
   check(!second[0].stillResult && !second[1].stillResult, 'and clears the old result from both');
   check(second[0].picked === 0 && second[1].picked === 0, 'with nobody carrying picks over');
 
@@ -334,14 +334,14 @@ try {
   check(!(await solo2.$('[data-act="reroll"]')), 'and cannot be spent twice');
   check(!!(await solo2.$('.spent')), 'the spent reroll says so');
 
-  // The share code has to carry the reroll, or the link rebuilds a different seven and the
+  // The share code has to carry the reroll, or the link rebuilds a different six and the
   // picks stop describing the run that was played.
   await solo2.evaluate(() => {
     const free = [...document.querySelectorAll('.entry:not(.filled):not([disabled])')];
     free[0].click();
   });
   await wait(150);
-  for (let i = 0; i < 6; i++) await takeOne(solo2, 0);
+  for (let i = 0; i < 5; i++) await takeOne(solo2, 0);
   await solo2.waitForSelector('.verdict-score b', { timeout: 8000 });
   const rerolled = await solo2.evaluate(() => ({
     score: +document.querySelector('.verdict-score b').textContent,
@@ -358,9 +358,9 @@ try {
   check(rebuilt.score === rerolled.score,
     `a rerolled run survives its share link (${rebuilt.score} against ${rerolled.score})`);
   check(JSON.stringify(rebuilt.monsters) === JSON.stringify(rerolled.monsters),
-    'and rebuilds the same seven it was actually played against');
+    'and rebuilds the same six it was actually played against');
 
-  // ---- a room that deals each player their own seven --------------------------------
+  // ---- a room that deals each player their own six --------------------------------
   const rHost = await (await browser.createBrowserContext()).newPage();
   await rHost.goto(URL_BASE, { waitUntil: 'networkidle0' });
   await rHost.click('[data-nav="duel"]');
@@ -379,8 +379,8 @@ try {
   check(true, `a random room deals two boards (${boards.join(' | ')})`);
 
   // takeOne, not playOut: finishing a duel lands on the waiting screen, not a verdict.
-  for (let i = 0; i < 7; i++) await takeOne(rGuest, i);
-  for (let i = 0; i < 7; i++) await takeOne(rHost, i + 3);
+  for (let i = 0; i < 6; i++) await takeOne(rGuest, i);
+  for (let i = 0; i < 6; i++) await takeOne(rHost, i + 3);
   await wait(3200);
   const rEnd = await rHost.evaluate(() => ({
     verdict: document.querySelector('.duel-verdict')?.textContent?.trim() ?? '',
@@ -390,7 +390,7 @@ try {
   }));
   check(rEnd.lines.every(l => /%/.test(l)),
     `a random room is settled on percentages, not totals (${rEnd.lines.join(' / ')})`);
-  check(/your own seven/i.test(rEnd.note), `and says why (${rEnd.note})`);
+  check(/your own six/i.test(rEnd.note), `and says why (${rEnd.note})`);
   check(rEnd.theirPicksOnMySheet === 0,
     'their picks are not drawn on your sheet, because they never faced your monsters');
 
