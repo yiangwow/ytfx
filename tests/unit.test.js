@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isDiscordBot, extractVideoId, escapeHtml, buildEmbedHtml, CACHE_TTL, parseCookieString } from '../index.js';
+import { isDiscordBot, extractVideoId, escapeHtml, buildEmbedHtml, CACHE_TTL, parseCookieString, msUntilAvailable } from '../index.js';
 
 describe('Unit Tests', () => {
   describe('isDiscordBot', () => {
@@ -197,5 +197,20 @@ describe('Unit Tests', () => {
       expect(result).toContain('HSID\tdef');
       expect(result).not.toContain('invalid');
     });
+  });
+});
+
+describe('msUntilAvailable', () => {
+  const now = 1_800_000_000_000;
+  it('waits until available_at plus the margin', () => {
+    expect(msUntilAvailable(now / 1000 + 4, now)).toBe(4500);
+  });
+  it('does not wait for a URL that is already live or has no available_at', () => {
+    expect(msUntilAvailable(now / 1000 - 10, now)).toBe(0);
+    expect(msUntilAvailable(null, now)).toBe(0);
+    expect(msUntilAvailable(undefined, now)).toBe(0);
+  });
+  it('never waits longer than the cap', () => {
+    expect(msUntilAvailable(now / 1000 + 3600, now)).toBe(15000);
   });
 });

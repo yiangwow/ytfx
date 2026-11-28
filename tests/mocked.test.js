@@ -211,6 +211,21 @@ describe('Mocked Tests - Embed and lazy proxy flow', () => {
     expect(global.fetch).toHaveBeenCalledWith('https://stream.example/video.mp4', expect.objectContaining({ method: 'HEAD' }));
   });
 
+  it('waits for the stream URL to go live before fetching it (available_at)', async () => {
+    // YouTube answers 403 on a fresh URL until available_at; fetching early broke every first play.
+    const availableAt = (Date.now() + 300) / 1000;
+    youtubeDlExec.mockResolvedValueOnce({ url: 'https://stream.example/later.mp4', formats: [], available_at: availableAt });
+    let fetchedAt = 0;
+    global.fetch.mockImplementationOnce(async () => {
+      fetchedAt = Date.now();
+      return { ok: true, status: 200, headers: new Headers({ 'content-type': 'video/mp4', 'content-length': '0' }), body: null };
+    });
+
+    await request(app).head('/proxy/video/later123').expect(200);
+
+    expect(fetchedAt).toBeGreaterThanOrEqual(availableAt * 1000);
+  });
+
   it('returns 502 instead of forwarding an upstream media failure', async () => {
     youtubeDlExec.mockResolvedValueOnce({ url: 'https://stream.example/forbidden.mp4', formats: [] });
     global.fetch.mockResolvedValueOnce({
