@@ -101,7 +101,7 @@
 
 ## ADR-013: Speed, and Attack for 130 monsters, are rated rather than derived
 **Date**: 2026-09-18
-**Status**: Active
+**Status**: Amended by ADR-019 (Speed dropped; the Attack ratings still stand)
 **Context**: MH Stats gives every monster seven stats. Five derive cleanly from figures the games publish: base HP, size, hitzone softness, status tolerances, and enrage threshold and duration. Two do not. No mainline game publishes an absolute movement speed for a monster, confirmed across all seven data sources and the complete Rise data dump, where the only `move_speed` field is populated for Zinogre alone. And 130 monsters come from games that publish no per-move damage. Both stats were first derived from the enrage multipliers, and both were wrong in the same way: those multipliers measure how much a monster *gains* when enraged, which is largest for slow, lumbering monsters. Attack ranked Dodogama beside Alatreon; Speed ranked Basarios and Khezu as the fastest monsters in the series.
 **Decision**: Attack uses real per-move damage where a game publishes it (World and Rise, 122 monsters) and nothing else. Speed uses no source at all. The remainder are rated by judgement against a fixed, published anchor table, held in `tools/mhstats/data/ratings.json`, one written reason per value. "Fast" is defined as animation speed and combat tempo, not locomotion and not size; Glavenus and Rajang are the published calibration cases, both large and both fast.
 **Consequences**: 252 Speed values and 130 Attack values are judgement, not measurement, which is the largest hand-authored part of the deck. They are marked `curated` in `deck.json` so a player can see which numbers are opinion, and every one is listed with its reason in `data/curation-report.md`, so a disputed rating is a one-line edit and a rebuild. A calibration pass read all 252 placements as a single ranking and corrected 14, all of them the same error the rating exists to avoid: large monsters rated slow for being large, including Fatalis, Ukanlos, Shara Ishvalda and Anjanath. After rating, every stat passes the deck's anti-clustering bar; Speed's worst cluster fell from 46 monsters on one value to 13. Extracting Wilds' per-move damage from the game files would convert 36 Attack ratings into measured data and was considered; it was rejected as disproportionate, and it would not help Speed, which is not in the files at all.
@@ -194,6 +194,19 @@ Any `v-` prefix serves the current files, so an older prefix still resolves for 
 `tools/mhstats/smoke.mjs` asserts what the browser **actually fetched** — that the stylesheet, the entry module, a module `app.js` imported by itself, and the deck all came from a versioned URL, and that the page itself is not cached. Run against production that checks the CDN's behaviour rather than our intent, which is the only version of this check that would have caught the original bug. `tests/mhstats-quiz-styles.test.js` guards the other half: markup that names a class nothing styles.
 
 Rollback: delete the versioned mount and the `/mhstats` page route; the plain static mount below them already serves everything, and `index.html` on disk is unmodified.
+
+---
+
+## ADR-019: Speed is dropped; the game has six stats and six rounds
+
+**Date**: 2026-11-28
+**Status**: Active
+
+**Context**: ADR-013 admitted that no game publishes a monster's speed, so all 252 Speed values were hand ratings. The owner decided on 2026-11-27 that the stat should go rather than stay as opinion.
+
+**Decision**: Remove `spd`. Stats are HP, Attack, Defense, Resist, Size, Temper; `ROUNDS` (derived from the stat list) is 6, the server's `ROUNDS` in `mhstats-rooms.js` is `STATS.length`, and a pool needs 12 monsters (6 to face, 6 in reserve). Best/worst enumeration is 6! = 720. Speed is removed at the source (`scale.js`, `build.js`, the apply and audit scripts) and `deck.json` rebuilt with `node tools/mhstats/build.js`. The `spd` fields in `data/ratings.json` and `data/coherence.json` stay as history and nothing reads them; the extractors keep recording raw enrage-speed facts.
+
+**Consequences**: Share codes carry one digit per pick, so a `?r=` code from before this change has seven picks (or a digit 6) and its digits after the old Speed slot would name different stats. `decodeShare` throws `OLD_SHARE_MESSAGE` for those and the page says "This run is from the old seven-stat version and can't be shown." Saved runs moved from `mhstats.runs.v1` to `mhstats.runs.v2`, so old runs are never read or scored; they stay in the browser untouched. A live duel in progress across the deploy is lost with the restart, as for any deploy (rooms are in memory). The reroll and generation floor drop from 14 to 12. Rollback: revert this commit, which restores the v1 key, so those saved runs and old links read again; runs saved under v2 meanwhile stay unread.
 
 ---
 

@@ -4,9 +4,9 @@ import puppeteer from 'puppeteer';
 const BASE = process.env.MHSTATS_URL ?? 'http://localhost:3999/mhstats/';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-// Stop the reel and take the first free stat, seven times, to reach the result screen.
+// Stop the reel and take the first free stat, six times, to reach the result screen.
 async function playThrough(page) {
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 6; i++) {
     await page.waitForSelector('.plate.spinning');
     await page.click('.plate');
     await page.waitForSelector('.plate.settled');

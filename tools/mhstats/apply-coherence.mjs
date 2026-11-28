@@ -3,8 +3,8 @@
 // The earlier passes rated each stat on its own: one agent judged Speed for forty monsters,
 // another judged Temper. That catches a wrong value but not a wrong MONSTER — a card can be
 // defensible on every line and still not read as the thing you fought. This pass asked two
-// different questions instead: does the sum of the seven stats order the roster sensibly,
-// and do a monster's seven numbers hang together as a portrait of it. One reviewer read the
+// different questions instead: does the sum of the stats order the roster sensibly,
+// and do a monster's numbers hang together as a portrait of it. One reviewer read the
 // whole 252-card ranking, eight read about thirty complete cards each, and a consolidator
 // merged them, dropped anything only one unsure reviewer raised, and resolved disagreements.
 //
@@ -14,7 +14,7 @@
 import { readFileSync, writeFileSync } from 'fs';
 
 const DATA = new URL('./data/', import.meta.url).pathname;
-const RATED = ['spd', 'atk', 'tmp'];
+const RATED = ['atk', 'tmp'];
 
 const roster = JSON.parse(readFileSync(`${DATA}roster.json`, 'utf8'));
 const byName = new Map(roster.map(r => [r.name, r.id]));
@@ -23,8 +23,10 @@ const byId = new Map(ratings.map(r => [r.id, { ...r }]));
 
 const edits = JSON.parse(readFileSync(process.argv[2] ?? `${DATA}coherence.json`, 'utf8'));
 
+// Speed was dropped from the game (ADR-019). Its edits stay in coherence.json as history
+// and are no longer read.
 let applied = 0;
-for (const e of edits) {
+for (const e of edits.filter(e => e.stat !== 'spd')) {
   const id = byName.get(e.name);
   if (!id) throw new Error(`coherence edit names unknown monster ${e.name}`);
   const r = byId.get(id);

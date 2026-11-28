@@ -55,7 +55,7 @@ describe('mhstats duel rooms', () => {
     expect(() => store.join(room.code.toLowerCase())).not.toThrow();
   });
 
-  it('gives both players the same seven monsters', () => {
+  it('gives both players the same six monsters', () => {
     const { store } = harness();
     const { room, player } = store.create();
     const { player: other } = store.join(room.code);
@@ -135,9 +135,9 @@ describe('mhstats duel rooms', () => {
     expect(() => store.create({ mask: 999 })).toThrow(/generation mask/);
   });
 
-  // A random-draw room gives each player their own seven, which is why the opponent's SEED
+  // A random-draw room gives each player their own six, which is why the opponent's SEED
   // is withheld alongside their picks: without it their picks name nothing.
-  it('deals each player their own seven in a random room', () => {
+  it('deals each player their own six in a random room', () => {
     const { store } = harness();
     const { room, player: me } = store.create({ draw: 'r' });
     const { player: foe } = store.join(room.code);
@@ -154,14 +154,14 @@ describe('mhstats duel rooms', () => {
     expect(after.them.seed).toBe(theirs.seed);  // revealed with their picks, not before
   });
 
-  it('gives both players one seven in a same-draw room', () => {
+  it('gives both players one six in a same-draw room', () => {
     const { store } = harness();
     const { room, player: me } = store.create({ draw: 's' });
     const { player: foe } = store.join(room.code);
     expect(store.view(room.code, me.id).seed).toBe(store.view(room.code, foe.id).seed);
   });
 
-  it('defaults to one shared seven and rejects a nonsense draw', () => {
+  it('defaults to one shared six and rejects a nonsense draw', () => {
     const { store } = harness();
     expect(store.create().room.draw).toBe('s');
     expect(() => store.create({ draw: 'x' })).toThrow(/unknown draw/);
@@ -182,10 +182,10 @@ describe('mhstats duel rooms', () => {
     expect(after[0]).not.toBe(after[1]);
   });
 
-  // A rematch keeps the room and both players and deals a new seven, but only once BOTH
+  // A rematch keeps the room and both players and deals a new six, but only once BOTH
   // have asked. Restarting on one click would wipe the result screen out from under the
   // other player before they had finished reading it.
-  it('deals a new seven only when both players ask for a rematch', () => {
+  it('deals a new six only when both players ask for a rematch', () => {
     const { store } = harness();
     const { room, player: me } = store.create();
     const { player: foe } = store.join(room.code);
@@ -204,7 +204,7 @@ describe('mhstats duel rooms', () => {
     store.again(room.code, foe.id);
     const next = store.view(room.code, me.id);
     expect(next.round).toBe(2);
-    expect(next.seed).not.toBe(first.seed);      // a different seven
+    expect(next.seed).not.toBe(first.seed);      // a different six
     expect(next.you.picks).toEqual([]);
     expect(next.you.done).toBe(false);
     expect(next.you.wantsAgain).toBe(false);

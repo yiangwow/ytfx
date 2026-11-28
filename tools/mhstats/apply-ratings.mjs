@@ -1,7 +1,8 @@
 // Rebuilds data/ratings.json, the hand-rated half of the deck.
 //
-// Two of the seven stats have no trustworthy published figure, so both are judged against
-// a fixed anchor table with a written reason per value:
+// Attack has no trustworthy published figure, so it is judged against a fixed anchor table
+// with a written reason per value. Speed was rated the same way until ADR-019 dropped it;
+// its spd fields stay in ratings.json as history and nothing reads them. Why it was dropped:
 //   Speed  — no mainline game publishes an absolute movement speed. Verified across all
 //            seven sources and the full Rise data dump, where the only move_speed field is
 //            populated for Zinogre alone. The enrage motion multiplier was tried and
@@ -14,7 +15,7 @@
 //            mid-tier Sunbreak monster the hardest hitter in the series.
 //
 // Inputs, both durable:
-//   data/ratings.json                      the committed base (252 Speed, 105 Attack)
+//   data/ratings.json                      the committed base (Attack for 105; spd kept as history)
 //   <cache>/ratings/pass2-attack.json      the second Attack pass (the remaining 146)
 //
 // Run: node tools/mhstats/apply-ratings.mjs
@@ -70,10 +71,10 @@ const out = [...byId.values()]
   .sort((a, b) => a.id.localeCompare(b.id))
   .map(r => ({ id: r.id, name: r.name, spd: r.spd, spd_reason: r.spd_reason, atk: r.atk, atk_reason: r.atk_reason }));
 
-// Both stats are now rated for every monster: a gap here is a real gap in the deck.
+// Attack is rated for every monster: a gap here is a real gap in the deck.
 const gaps = [];
 for (const r of out) {
-  for (const k of ['spd', 'atk']) {
+  for (const k of ['atk']) {
     const v = r[k];
     if (v === undefined) { gaps.push(`${r.id}.${k}`); continue; }
     if (!Number.isInteger(v) || v < 1 || v > 300) throw new Error(`${r.id}.${k} = ${v} is outside 1..300`);
@@ -84,5 +85,5 @@ if (out.length !== roster.length) throw new Error(`rated ${out.length} monsters,
 if (gaps.length) throw new Error(`${gaps.length} unrated: ${gaps.slice(0, 10).join(', ')}`);
 
 writeFileSync(`${DATA}ratings.json`, `${JSON.stringify(out, null, 2)}\n`);
-console.log(`ratings: ${out.length} monsters, Speed and Attack both rated ` +
+console.log(`ratings: ${out.length} monsters, Attack rated for every monster ` +
   `(${merged} merged from the second attack pass, ${ATK_CORRECTIONS.length} calibration corrections)`);

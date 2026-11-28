@@ -5,11 +5,11 @@ const roster = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
 
 describe('mhstats curate', () => {
   it('reports every monster-stat pair that no source filled', () => {
-    const stats = new Map([['a', { hp: 100, atk: 50, def: 1, spd: 1, wil: 1, siz: 1, tmp: 1 }], ['b', { hp: 100 }]]);
+    const stats = new Map([['a', { hp: 100, atk: 50, def: 1, wil: 1, siz: 1, tmp: 1 }], ['b', { hp: 100 }]]);
     const gaps = findGaps(stats, roster);
     expect(gaps).toContainEqual({ id: 'b', stat: 'atk' });
     expect(gaps).not.toContainEqual({ id: 'a', stat: 'atk' });
-    expect(gaps).toHaveLength(6);
+    expect(gaps).toHaveLength(5);
   });
 
   it('fills a gap from the overlay', () => {

@@ -1,7 +1,10 @@
 // Run persistence against an injected Web Storage-like object. Every access is guarded:
 // private windows, blocked storage and quota errors must never break the game.
 
-export const STORAGE_KEY = 'mhstats.runs.v1';
+// v2: the game dropped Speed (ADR-019), so runs saved under v1 carry seven picks and would
+// score against the wrong stats. A new key means they are simply never read; they stay in
+// the browser, untouched, so rolling back the change would find them again.
+export const STORAGE_KEY = 'mhstats.runs.v2';
 export const MAX_RUNS = 50;
 
 export function loadRuns(storage) {

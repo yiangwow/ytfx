@@ -179,8 +179,8 @@ h2 { font-family: var(--serif); font-weight: 600; font-size: 17px; margin: 28px 
 /* ---- result ----------------------------------------------------------- */
 
 /* One row: the score, and where it landed between the worst and best lines
-   these seven monsters allow. The 2100 theoretical ceiling was dropped — no
-   draw of seven can reach it, so it framed every score as a failure. */
+   these six monsters allow. The 2100 theoretical ceiling was dropped — no
+   draw of six can reach it, so it framed every score as a failure. */
 .verdict {
   display: flex; align-items: center; gap: 12px 34px; flex-wrap: wrap;
   border-bottom: 1px solid var(--rule); padding-bottom: 15px; margin: 2px 0 18px;
@@ -337,7 +337,7 @@ table.sheet td.delta.level { color: var(--hide-3); font-weight: 400; }
 .key .k-mine::before { background: var(--brass); }
 .key .k-top::before { border: 1px solid var(--blood); }
 
-/* What the seven stats mean, spelled out once. */
+/* What the six stats mean, spelled out once. */
 .statkey { margin: 10px 0 0; display: grid; gap: 1px; background: var(--rule); border: 1px solid var(--rule); }
 .statkey > div { display: grid; grid-template-columns: 8rem 1fr; gap: 14px; background: var(--hide); padding: 9px 12px; }
 .statkey dt { font-weight: 600; font-size: 14px; }

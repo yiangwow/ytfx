@@ -102,7 +102,7 @@ for (const [name, value, why] of MISSED) {
 const out = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
 const gaps = [];
 for (const r of out) {
-  for (const k of ['spd', 'atk', 'tmp']) {
+  for (const k of ['atk', 'tmp']) {
     const v = r[k];
     if (v === undefined) { gaps.push(`${r.id}.${k}`); continue; }
     if (!Number.isInteger(v) || v < 1 || v > 300) throw new Error(`${r.id}.${k} = ${v} is outside 1..300`);

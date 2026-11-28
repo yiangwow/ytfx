@@ -11,13 +11,13 @@ function memoryStorage(initial = {}) {
 }
 
 const rec = (score, at = '2026-09-18T10:00:00Z') => ({
-  seed: 1, monsters: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
-  picks: ['hp', 'atk', 'def', 'spd', 'wil', 'siz', 'tmp'], score, best: 1500, worst: 300, at,
+  seed: 1, monsters: ['a', 'b', 'c', 'd', 'e', 'f'],
+  picks: ['hp', 'atk', 'def', 'wil', 'siz', 'tmp'], score, best: 1500, worst: 300, at,
 });
 
 describe('mhstats storage', () => {
   it('uses the spec key and cap', () => {
-    expect(STORAGE_KEY).toBe('mhstats.runs.v1');
+    expect(STORAGE_KEY).toBe('mhstats.runs.v2');
     expect(MAX_RUNS).toBe(50);
   });
 
@@ -27,6 +27,17 @@ describe('mhstats storage', () => {
     expect(loadRuns(memoryStorage({ [STORAGE_KEY]: '{not json' }))).toEqual([]);
     expect(loadRuns(memoryStorage({ [STORAGE_KEY]: '{"a":1}' }))).toEqual([]);
     expect(loadRuns({ getItem() { throw new Error('blocked'); }, setItem() {} })).toEqual([]);
+  });
+
+  // ADR-019: v1 runs carry seven picks, so they would score against the wrong stats. A new
+  // key means they are never read, and they are left in place rather than deleted.
+  it('does not read runs saved under the seven-stat key', () => {
+    const old = [{ ...rec(900), picks: ['hp', 'atk', 'def', 'spd', 'wil', 'siz', 'tmp'] }];
+    const s = memoryStorage({ 'mhstats.runs.v1': JSON.stringify(old) });
+    expect(STORAGE_KEY).not.toBe('mhstats.runs.v1');
+    expect(loadRuns(s)).toEqual([]);
+    expect(saveRun(s, rec(5))).toEqual([rec(5)]);
+    expect(JSON.parse(s.dump()['mhstats.runs.v1'])).toEqual(old);
   });
 
   it('saves newest first and persists', () => {

@@ -36,9 +36,9 @@ describe('mhstats scale', () => {
     expect(n.get('only')).toBeCloseTo(0.5);
   });
 
-  // Scaling produces only the stats that derive from published figures. Speed derives from
-  // nothing at all and Attack only from real per-move damage; both are supplied by the
-  // rating file downstream. See ADR-013.
+  // Scaling produces only the stats that derive from published figures. Attack derives from
+  // nothing and is supplied by the rating file downstream. See ADR-013. Speed no longer
+  // exists (ADR-019).
   it('produces the data-derived stats as integers in 1..STAT_MAX', () => {
     const resolved = new Map([
       ['a', {
@@ -62,9 +62,9 @@ describe('mhstats scale', () => {
     ]);
     const stats = computeStats(resolved);
     for (const s of stats.values()) {
-      // Only the four stats that still derive from published figures. Attack, Speed and
+      // Only the four stats that still derive from published figures. Attack and
       // Temper each lost their source input after it turned out to measure something other
-      // than the label; all three are supplied by data/ratings.json. See ADR-013.
+      // than the label; both are supplied by data/ratings.json. See ADR-013.
       expect(Object.keys(s).sort()).toEqual(['def', 'hp', 'siz', 'wil']);
       for (const v of Object.values(s)) {
         expect(Number.isInteger(v)).toBe(true);
@@ -81,7 +81,6 @@ describe('mhstats scale', () => {
     const stats = computeStats(new Map([['a', { base_hp: at('MHGU', 3000) }]]));
     expect(stats.get('a').hp).toBeDefined();
     expect(stats.get('a').atk).toBeUndefined();
-    expect(stats.get('a').spd).toBeUndefined();
     expect(stats.get('a').tmp).toBeUndefined();
   });
 });
