@@ -339,7 +339,7 @@ function rematchRow() {
   return `<span class="again">
     <button class="btn${mine ? ' quiet' : ''}" data-act="room-again" ${mine ? 'disabled' : ''}>${label}</button>
     <span class="note">${mine ? 'They will drop straight into the next one.'
-      : theirs ? 'Same room, a new six.' : `Same room \u00b7 ${esc(room.code)}`}</span>
+      : theirs ? 'Same room, new monsters.' : `Same room \u00b7 ${esc(room.code)}`}</span>
   </span>`;
 }
 
@@ -401,10 +401,10 @@ function duelLobbyView() {
       <div class="gen-list">
         <button type="button" class="aim${roomDraw === 's' ? ' on' : ''}" data-act="room-draw" data-draw="s"
           aria-pressed="${roomDraw === 's' ? 'true' : 'false'}"
-          title="Both of you face the identical six. The higher total wins outright.">the same six</button>
+          title="Both of you face the same six monsters. The higher total wins outright.">the same six</button>
         <button type="button" class="aim${roomDraw === 'r' ? ' on' : ''}" data-act="room-draw" data-draw="r"
           aria-pressed="${roomDraw === 'r' ? 'true' : 'false'}"
-          title="You each get your own six. Totals would not be comparable, so it is scored on how near each of you came to your own perfect line.">one each</button>
+          title="You each get your own six monsters. Totals would not be comparable, so it is scored on how near each of you came to your own perfect line.">one each</button>
       </div>
       <span class="note">${roomDraw === 's'
         ? 'Same monsters, so the higher total wins outright.'
@@ -620,7 +620,7 @@ function resultView(r, opts = {}) {
       <span class="duel-line">You <b>${unit(mine)}</b>${apart ? ` <i>${total}</i>` : ''}</span>
       <span class="duel-line">Them <b>${unit(theirs)}</b>${apart ? ` <i>${theirTotal}</i>` : ''}</span>
       <span class="duel-note">${apart
-        ? `You each had your own six, so this is scored on how near you came to your own ${low ? 'floor' : 'best'}. Room ${esc(against.code)}.`
+        ? `You each had your own six monsters, so this is scored on how near you came to your own ${low ? 'floor' : 'best'}. Room ${esc(against.code)}.`
         : `${low ? 'Lower wins.' : 'Higher wins.'} Room ${esc(against.code)}.`}</span>
     </div>`;
   } else if (shared) {
