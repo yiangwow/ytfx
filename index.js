@@ -382,6 +382,19 @@ async function fetchEmbedMetadata(videoId, isShorts = false) {
 // Fetch stream URL using yt-dlp
 // Get video info (stream URL + dimensions) from yt-dlp - called only once
 // Timeout wrapper for yt-dlp execution (max 2 seconds)
+// YouTube hands out stream URLs that answer 403 until a few seconds after extraction. yt-dlp
+// reports that moment as `available_at` (epoch seconds) and sleeps until it before it downloads;
+// the proxy has to wait the same way. Measured 2026-11-28 on tt-server: 403 at once, 206 four
+// seconds later on the same URL. The cap keeps a strange value from holding a request open.
+const AVAILABLE_AT_MARGIN_MS = 500;
+const AVAILABLE_AT_MAX_WAIT_MS = 15000;
+
+function msUntilAvailable(availableAt, now = Date.now()) {
+  if (!Number.isFinite(availableAt) || availableAt <= 0) return 0;
+  const wait = availableAt * 1000 + AVAILABLE_AT_MARGIN_MS - now;
+  return Math.min(Math.max(wait, 0), AVAILABLE_AT_MAX_WAIT_MS);
+}
+
 async function executeWithTimeout(promise, timeoutMs = 2000) {
   return Promise.race([
     promise,
@@ -423,12 +436,14 @@ async function getVideoInfo(videoId, isShorts = false) {
 
     // Extract stream URL
     let streamUrl = null;
+    let availableAt = Number(result.available_at) || null;
     if (result.url) {
       streamUrl = result.url;
     } else if (result.formats && result.formats.length > 0) {
       const mp4Format = result.formats.find(f => f.ext === 'mp4' && f.url);
       if (mp4Format) {
         streamUrl = mp4Format.url;
+        availableAt = Number(mp4Format.available_at) || availableAt;
       }
     }
 
@@ -444,7 +459,7 @@ async function getVideoInfo(videoId, isShorts = false) {
     recordOperation('yt-dlp', duration, { videoId, type: isShorts ? 'shorts' : 'video', status: 'success' });
     console.log(`[yt-dlp] Got stream URL and dimensions for ${videoId}: ${width}x${height} (${duration}ms)`);
 
-    return { streamUrl, width, height };
+    return { streamUrl, width, height, availableAt };
 
   } catch (error) {
     const duration = Date.now() - startTime;
@@ -912,6 +927,11 @@ async function proxyVideo(req, res) {
 
     const isShorts = req.query.shorts === '1';
     const data = await getCachedOrFetch(videoId, isShorts);
+    const wait = msUntilAvailable(data.availableAt);
+    if (wait > 0) {
+      console.log(`[Proxy] Waiting ${wait}ms for ${videoId}: the stream URL is not live yet`);
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
     const headers = {};
     if (req.get('range')) headers.Range = req.get('range');
     const upstream = await fetch(data.streamUrl, {
@@ -1160,4 +1180,4 @@ function parseCookieString(cookieStr) {
 }
 
 // Export functions for testing
-export { app, isDiscordBot, extractVideoId, escapeHtml, buildEmbedHtml, cache, CACHE_TTL, parseCookieString };
+export { app, isDiscordBot, extractVideoId, escapeHtml, buildEmbedHtml, cache, CACHE_TTL, parseCookieString, msUntilAvailable };
