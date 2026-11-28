@@ -80,7 +80,7 @@
 
 ## ADR-010: Lazy stream extraction for crawler metadata
 **Date**: 2026-07-28
-**Status**: Active
+**Status**: Amended by ADR-020 (embed pages now start the extraction in the background; they still never wait for it)
 **Context**: Discord crawler metadata requests were blocked by cold yt-dlp extraction, despite oEmbed being sufficient to describe an embed. Direct YouTube stream URLs also cannot reliably be consumed by Discord due to request-bound access.
 **Decision**: Metadata routes fetch bounded oEmbed data and, for Shorts URLs, probe at most 64 KiB of `oar2.jpg` in parallel to discover its real aspect. They publish stable local proxy URLs without invoking yt-dlp. The proxy resolves yt-dlp streams lazily with a two-hour, type-specific cache, forwards Range requests (including upstream 416 responses), and streams upstream bytes without full-download disk caching.
 **Consequences**: Cold crawler TTFB is bounded by the 1.5-second oEmbed timeout and 750 ms thumbnail probe instead of yt-dlp; if the image probe fails, dimensions are omitted rather than invented. The first actual media request can still incur extraction latency. Completed pre-existing files remain serveable, but new proxy streams are not persisted. Docker defaults `VIDEOS_DIR` to the `/data` volume shared by the home-server and Render configurations, while direct local runs retain the `/tmp/ytfx_videos` fallback. Rollback: revert the change and rebuild the image; no schema migration is involved.
@@ -207,6 +207,17 @@ Rollback: delete the versioned mount and the `/mhstats` page route; the plain st
 **Decision**: Remove `spd`. Stats are HP, Attack, Defense, Resist, Size, Temper; `ROUNDS` (derived from the stat list) is 6, the server's `ROUNDS` in `mhstats-rooms.js` is `STATS.length`, and a pool needs 12 monsters (6 to face, 6 in reserve). Best/worst enumeration is 6! = 720. Speed is removed at the source (`scale.js`, `build.js`, the apply and audit scripts) and `deck.json` rebuilt with `node tools/mhstats/build.js`. The `spd` fields in `data/ratings.json` and `data/coherence.json` stay as history and nothing reads them; the extractors keep recording raw enrage-speed facts.
 
 **Consequences**: Share codes carry one digit per pick, so a `?r=` code from before this change has seven picks (or a digit 6) and its digits after the old Speed slot would name different stats. `decodeShare` throws `OLD_SHARE_MESSAGE` for those and the page says "This run is from the old seven-stat version and can't be shown." Saved runs moved from `mhstats.runs.v1` to `mhstats.runs.v2`, so old runs are never read or scored; they stay in the browser untouched. A live duel in progress across the deploy is lost with the restart, as for any deploy (rooms are in memory). The reroll and generation floor drop from 14 to 12. Rollback: revert this commit, which restores the v1 key, so those saved runs and old links read again; runs saved under v2 meanwhile stay unread.
+
+## ADR-020: Embed pages start the stream extraction in the background
+
+**Date**: 2026-11-28
+**Status**: Active
+
+**Context**: Since YouTube began answering 403 on a fresh stream URL until its `available_at` (PR #2), a first play costs the yt-dlp extraction plus that wait, about 10 s on tt-server. ADR-010 kept yt-dlp out of the embed routes so the crawler's response would not wait for it, which left all of that cost on the first play. Discord fetches the embed page when the link is posted, usually some seconds before anyone presses play.
+
+**Decision**: `sendEmbedResponse` calls `warmStream`, which starts `getCachedOrFetch` for the same video and Shorts flag that the page's proxy URL uses, and does not await it. A later proxy request joins the pending extraction or hits the cache. A video already on disk is skipped. A failure is swallowed there (yt-dlp has logged it) and is not cached, so the proxy tries again and reports it.
+
+**Consequences**: The embed response time is unchanged; it still waits only for oEmbed and the thumbnail probe. Measured 2026-11-28 on the dev PC with real yt-dlp: embed 0.07 s; a play right after the embed 8.0 s (2.1 s extraction plus a 5.9 s `available_at` wait), the same as a cold play; a play 12 s after the embed 0.03 s. Every embedded link now costs one yt-dlp run even if nobody plays it, deduplicated per video and cached for two hours. Anyone sending a Discordbot user agent can trigger extractions, but `/proxy/video/:id` already allowed that directly, and both are behind the same per-IP limiter. Rollback: remove the `warmStream` call.
 
 ---
 

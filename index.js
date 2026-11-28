@@ -633,7 +633,17 @@ function buildEmbedHtml(data, videoId, req) {
 </html>`;
 }
 
+// Discord fetches the embed page as soon as a link is posted, well before anyone presses play.
+// Starting the extraction then means the first play usually finds the stream URL cached and past
+// its available_at wait (ADR-020). The page never waits for it; a failure is not cached, so the
+// proxy simply tries again and reports it.
+function warmStream(videoId, isShorts) {
+  if (fs.existsSync(path.join(VIDEOS_DIR, `${videoId}.mp4`))) return;
+  getCachedOrFetch(videoId, isShorts).catch(() => {});
+}
+
 async function sendEmbedResponse(req, res, videoId, isShorts = false) {
+  warmStream(videoId, isShorts);
   try {
     const data = await fetchEmbedMetadata(videoId, isShorts);
     const html = buildEmbedHtml(data, videoId, req);

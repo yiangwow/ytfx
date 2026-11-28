@@ -42,13 +42,17 @@ function mockShortsMetadata(title, width, height) {
   });
 }
 
-describe('Mocked Tests - Embed and lazy proxy flow', () => {
+describe('Mocked Tests - Embed and proxy flow', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     cache.clear();
+    // Embed pages start an extraction in the background (ADR-020); give those a stream to find.
+    youtubeDlExec.mockResolvedValue({ url: 'https://stream.example/warm.mp4', formats: [] });
   });
 
-  it('returns crawler metadata with a stable proxy URL without invoking yt-dlp', async () => {
+  it('returns crawler metadata with a stable proxy URL without waiting for yt-dlp', async () => {
+    let finishExtraction;
+    youtubeDlExec.mockReturnValueOnce(new Promise((resolve) => { finishExtraction = resolve; }));
     global.fetch.mockResolvedValueOnce(oembed());
 
     const res = await request(app)
@@ -59,7 +63,10 @@ describe('Mocked Tests - Embed and lazy proxy flow', () => {
     expect(res.status).toBe(200);
     expect(res.text).toContain('https://embed.example.test/proxy/video/dQw4w9WgXcQ');
     expect(res.text).toContain('Test Video Title');
-    expect(youtubeDlExec).not.toHaveBeenCalled();
+    // The page came back while yt-dlp was still running: it started the extraction, not waited for it.
+    expect(youtubeDlExec).toHaveBeenCalledTimes(1);
+    expect(youtubeDlExec.mock.calls[0][0]).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    finishExtraction({ url: 'https://stream.example/warm.mp4', formats: [] });
   });
 
   it('keeps metadata available when yt-dlp would fail', async () => {
@@ -72,7 +79,7 @@ describe('Mocked Tests - Embed and lazy proxy flow', () => {
 
     expect(res.status).toBe(200);
     expect(res.text).toContain('Fallback-safe metadata');
-    expect(youtubeDlExec).not.toHaveBeenCalled();
+    expect(youtubeDlExec).toHaveBeenCalledTimes(1);
   });
 
   it('uses the fallback title when oEmbed fails', async () => {
@@ -84,7 +91,6 @@ describe('Mocked Tests - Embed and lazy proxy flow', () => {
 
     expect(res.status).toBe(200);
     expect(res.text).toContain('<meta property="og:title" content="YouTube Video">');
-    expect(youtubeDlExec).not.toHaveBeenCalled();
   });
 
   it('advertises portrait Shorts metadata and a truthful landscape fallback', async () => {
@@ -106,7 +112,7 @@ describe('Mocked Tests - Embed and lazy proxy flow', () => {
       'https://i.ytimg.com/vi/shortId123/oar2.jpg',
       expect.objectContaining({ headers: { Range: 'bytes=0-65535' } }),
     );
-    expect(youtubeDlExec).not.toHaveBeenCalled();
+    expect(youtubeDlExec.mock.calls[0][0]).toBe('https://www.youtube.com/shorts/shortId123');
   });
 
   it('uses probed landscape dimensions for a landscape ID routed through Shorts', async () => {
@@ -121,7 +127,6 @@ describe('Mocked Tests - Embed and lazy proxy flow', () => {
     expect(res.text).toContain('<meta property="og:video:width" content="1920">\n  <meta property="og:video:height" content="1080">');
     expect(res.text).toContain('twitter:player:width" content="1920"');
     expect(res.text).toContain('twitter:player:height" content="1080"');
-    expect(youtubeDlExec).not.toHaveBeenCalled();
   });
 
   it('preserves a probed 4:3 aspect instead of assuming every Shorts URL is portrait', async () => {
@@ -135,7 +140,6 @@ describe('Mocked Tests - Embed and lazy proxy flow', () => {
     expect(res.text).toContain('<meta property="og:video:width" content="320">\n  <meta property="og:video:height" content="240">');
     expect(res.text).toContain('twitter:player:width" content="320"');
     expect(res.text).toContain('twitter:player:height" content="240"');
-    expect(youtubeDlExec).not.toHaveBeenCalled();
   });
 
   it('omits primary and player dimensions when the bounded thumbnail probe fails', async () => {
@@ -158,7 +162,6 @@ describe('Mocked Tests - Embed and lazy proxy flow', () => {
     expect(primaryImageMetadata).not.toContain('<meta property="og:image:width"');
     expect(res.text).not.toContain('<meta property="og:video:width"');
     expect(res.text).not.toContain('<meta name="twitter:player:width"');
-    expect(youtubeDlExec).not.toHaveBeenCalled();
   });
 
   it('forwards Range and streams a partial upstream response', async () => {
@@ -209,6 +212,35 @@ describe('Mocked Tests - Embed and lazy proxy flow', () => {
     expect(res.headers['content-length']).toBe('100');
     expect(res.text).toBeUndefined();
     expect(global.fetch).toHaveBeenCalledWith('https://stream.example/video.mp4', expect.objectContaining({ method: 'HEAD' }));
+  });
+
+  it('a first play reuses the extraction the embed page started', async () => {
+    global.fetch.mockImplementation((url) => {
+      if (url.includes('/oembed?')) return Promise.resolve(oembed());
+      return Promise.resolve({ ok: true, status: 200, headers: new Headers({ 'content-type': 'video/mp4', 'content-length': '0' }), body: null });
+    });
+
+    await request(app).get('/warmVid123').set('User-Agent', 'Discordbot/2.0').expect(200);
+    expect(youtubeDlExec).toHaveBeenCalledTimes(1);
+    await request(app).head('/proxy/video/warmVid123').expect(200);
+
+    expect(youtubeDlExec).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledWith('https://stream.example/warm.mp4', expect.objectContaining({ method: 'HEAD' }));
+  });
+
+  it('a Shorts embed warms the Shorts stream its proxy URL asks for', async () => {
+    global.fetch.mockImplementation((url) => {
+      if (url.includes('/oembed?')) return Promise.resolve(oembed());
+      if (url.includes('i.ytimg.com')) return Promise.resolve(jpegResponse(1080, 1920));
+      return Promise.resolve({ ok: true, status: 200, headers: new Headers({ 'content-type': 'video/mp4', 'content-length': '0' }), body: null });
+    });
+
+    await request(app).get('/shorts/warmShort1').set('User-Agent', 'Discordbot/2.0').expect(200);
+    expect(youtubeDlExec).toHaveBeenCalledTimes(1);
+    await request(app).head('/proxy/video/warmShort1?shorts=1').expect(200);
+
+    expect(youtubeDlExec).toHaveBeenCalledTimes(1);
+    expect(youtubeDlExec.mock.calls[0][0]).toBe('https://www.youtube.com/shorts/warmShort1');
   });
 
   it('waits for the stream URL to go live before fetching it (available_at)', async () => {
