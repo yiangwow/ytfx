@@ -219,11 +219,22 @@ Rollback: delete the versioned mount and the `/mhstats` page route; the plain st
 
 **Consequences**: The embed response time is unchanged; it still waits only for oEmbed and the thumbnail probe. Measured 2026-11-28 on the dev PC with real yt-dlp: embed 0.07 s; a play right after the embed 8.0 s (2.1 s extraction plus a 5.9 s `available_at` wait), the same as a cold play; a play 12 s after the embed 0.03 s. Every embedded link now costs one yt-dlp run even if nobody plays it, deduplicated per video and cached for two hours. Anyone sending a Discordbot user agent can trigger extractions, but `/proxy/video/:id` already allowed that directly, and both are behind the same per-IP limiter. Rollback: remove the `warmStream` call.
 
+## ADR-021: Three-tier format fallback (mweb, then download and merge)
+
+**Date**: 2026-11-29
+**Status**: Active
+
+**Context**: `getVideoInfo` asks yt-dlp for format `18` (pre-muxed 360p MP4, ADR-008). Some videos have no format 18 from yt-dlp's default YouTube clients. Short 4LNlYELZNFA has 20 auto-dubbed audio tracks and only video-only and audio-only formats; yt-dlp failed with "Requested format is not available" and `/proxy/video/:id` returned 502. Measured on the server: with `--extractor-args youtube:player_client=mweb` the same video offers format 18 with the original audio and downloads fine. `android_vr` was tried and returned Arabic dubbed audio, so it is not used. The container had no ffmpeg.
+
+**Decision**: Three tiers, each run only when the previous one fails. Tier 1 is unchanged (format `18`, default clients). Tier 2 repeats the same options plus `extractorArgs: 'youtube:player_client=mweb'`. Tier 3, `downloadVideo`, downloads with yt-dlp and merges with ffmpeg (H.264 MP4 up to 720p, `+faststart`) into `VIDEOS_DIR/<id>.mp4`, staged as `<cacheKey>.dl.mp4` in the same directory and renamed, with a 300 s timeout and one shared download per video. It passes `print: 'after_move:filepath'` because youtube-dl-exec 2.5.8 rejects any run with empty stdout, so a quiet download that succeeded (exit 0, file written) came back as an empty error. Measured 2026-11-29 on the dev PC through youtube-dl-exec: 4LNlYELZNFA merged to 720x1280 H.264 with the original en-US AAC track, `moov` before `mdat`, 7.5 MB, about 4 s. `getCachedOrFetch` runs tier 3 when tiers 1 and 2 fail and returns `{ filePath }`, which is not stream-URL cached. `proxyVideo` also falls back to the download when the upstream stream answers non-ok (other than 416) or the fetch throws before headers are sent; only a failed download gives the 502.
+
+**Consequences**: Videos that work today take the same path with no extra cost. A failing video costs one extra yt-dlp run (tier 2) or a full download before the first byte (tier 3); long videos can take a long time, Discord may give up on the first play, and the next play is served from disk. The image gains ffmpeg. mweb may lose format 18 to YouTube's SABR experiment (yt-dlp warned about it), which is why tier 3 exists. Files on disk, including partial `.dl.` leftovers, are removed by the 48 h cleanup job; nothing is created in a subdirectory because that job unlinks every entry. Rollback: remove the tier 2 and tier 3 calls.
+
 ---
 
 ## How to use this file
 
-1. **Before changing yt-dlp options**: Read ADR-001 through ADR-004 and ADR-008
+1. **Before changing yt-dlp options**: Read ADR-001 through ADR-004, ADR-008 and ADR-021
 2. **Before changing cookie handling**: Read ADR-005 and ADR-006
 3. **Before changing cache**: Read ADR-007
 4. **Before committing**: Read ADR-009
