@@ -222,7 +222,7 @@ Rollback: delete the versioned mount and the `/mhstats` page route; the plain st
 ## ADR-021: Three-tier format fallback (mweb, then download and merge)
 
 **Date**: 2026-11-29
-**Status**: Active
+**Status**: Active (Shorts use the ADR-023 download first)
 
 **Context**: `getVideoInfo` asks yt-dlp for format `18` (pre-muxed 360p MP4, ADR-008). Some videos have no format 18 from yt-dlp's default YouTube clients. Short 4LNlYELZNFA has 20 auto-dubbed audio tracks and only video-only and audio-only formats; yt-dlp failed with "Requested format is not available" and `/proxy/video/:id` returned 502. Measured on the server: with `--extractor-args youtube:player_client=mweb` the same video offers format 18 with the original audio and downloads fine. `android_vr` was tried and returned Arabic dubbed audio, so it is not used. The container had no ffmpeg.
 
@@ -241,11 +241,22 @@ Rollback: delete the versioned mount and the `/mhstats` page route; the plain st
 
 **Consequences**: Checked on a phone on 2026-11-29: a new Short played inline. A Short whose `oar2.jpg` does not exist now has no working image rather than a fallback. Discord keeps its first embed for a link, so a link posted before this change still shows the old embed. Rollback: restore the second `og:image` block in `buildEmbedHtml`.
 
+## ADR-023: Shorts are served at 720p from a download
+
+**Date**: 2026-11-29
+**Status**: Active
+
+**Context**: Format 18 (ADR-008), the only pre-muxed format, is 360p. Measured 2026-11-29: Discordbot fetches the embed page, fetches the whole `og:video` with a plain GET (no Range) about 0.5 s later, and fetches it again a few seconds after that, so Discord downloads the full file before the embed shows and streaming gives no advantage for the first view. On the server, downloading and merging a Short at 720p takes about as long as format 18, within about 1 s, because extraction dominates. Sizes measured at 360p stream versus 720p merge: eAnj1w5bUGM 2.3 MB to 11.2 MB, FMTwLMzprMw 0.9 to 1.4 MB, 4LNlYELZNFA 3.7 to 7.5 MB.
+
+**Decision**: For Shorts only (`/shorts/:id` pages and `/proxy/video/:id?shorts=1`) the primary path is `downloadVideo` (ADR-021 tier 3: yt-dlp plus ffmpeg merge, `formatSort: 'res:720'`, staged then renamed to `VIDEOS_DIR/<id>.mp4`, 300 s, one shared download per video), called with `{ maxDuration: 180 }`, which adds `matchFilter: 'duration<=180'` so a long video opened through a /shorts/ URL is skipped (yt-dlp exits 0 with no file and the call throws). `warmStream` starts that download for a Short instead of the stream extraction and never starts both; `proxyVideo` checks the disk, then awaits or joins the download and sends the file (`source: 'download-720p'`; `sendFile` handles HEAD and Range). Any failure falls back to the streaming path, tiers 1 to 3 of ADR-021, where tier 3 has no filter. Watch and youtu.be videos are unchanged. Embed metadata and the single og:image (ADR-022) are unchanged.
+
+**Consequences**: Shorts files are about 1.5 to 5 times bigger, so Discord's two fetches take longer and use more upload. Long videos stay 360p streaming, because Discord would have to download all of one before showing it. `duration<=180` guards long videos opened via /shorts/. A failed download falls back to the 360p stream. 1080p is a change of `res:720` (sizes of 3.1 to 19.2 MB measured). Files are removed by the 48 h cleanup job. Rollback: make `warmStream` and `proxyVideo` skip the Shorts primary download.
+
 ---
 
 ## How to use this file
 
-1. **Before changing yt-dlp options**: Read ADR-001 through ADR-004, ADR-008 and ADR-021
+1. **Before changing yt-dlp options**: Read ADR-001 through ADR-004, ADR-008, ADR-021 and ADR-023
 2. **Before changing cookie handling**: Read ADR-005 and ADR-006
 3. **Before changing cache**: Read ADR-007
 4. **Before committing**: Read ADR-009
