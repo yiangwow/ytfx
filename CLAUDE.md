@@ -21,6 +21,10 @@ Run `npm test` for the full suite, or `npx vitest run tests/unit.test.js tests/m
 
 Rebuild with `node tools/mhstats/build.js` (see `tools/mhstats/README.md`). Deck numbers come only from the sources, `tools/mhstats/data/refinement.json` or `tools/mhstats/data/curation.json`; never hand-edit `deck.json`. `tools/mhstats/data/curation-report.md` is the audit surface for every value that did not come straight from a game. `public/mhstats/credits.txt` carries required attribution and must ship.
 
+## The machines hall
+
+`public/machines/` is the browser build of another project (a Godot game; ADR-024), served as it is at `/machines/` by the `public` static mount. It is not built here: replace the nine `index*` files with a build that passed that project's own checks, and never edit them by hand. Nothing links to it and the page asks search engines not to index it.
+
 ## Self-hosted Docker
 
 Build with `docker build -t ytfx .` and run with a persistent host volume mounted at `/data`. Rebuild and restart only this service when deploying image changes; configure the public `BASE_URL` and required cookies through the runtime environment.

@@ -252,6 +252,17 @@ Rollback: delete the versioned mount and the `/mhstats` page route; the plain st
 
 **Consequences**: Shorts files are about 1.5 to 5 times bigger, so Discord's two fetches take longer and use more upload. Long videos stay 360p streaming, because Discord would have to download all of one before showing it. `duration<=180` guards long videos opened via /shorts/. A failed download falls back to the 360p stream. 1080p is a change of `res:720` (sizes of 3.1 to 19.2 MB measured). Files are removed by the 48 h cleanup job. Rollback: make `warmStream` and `proxyVideo` skip the Shorts primary download.
 
+## ADR-024: The machines hall is hosted as plain files under `public/machines/`
+
+**Date**: 2026-11-29
+**Status**: Active
+
+**Context**: The owner wants a friend to try "machines" (a small walkable 3D hall, built with Godot in another repo) in a browser, on this domain, before it has a home of its own. The site already serves one game from `public/` (MH Stats, ADR-012). The browser build is nine plain files: `index.html`, `index.js`, `index.pck` (the game, about 0.5 MB), `index.wasm` (the stock Godot 4.7.2 engine, 39.5 MB, the same bytes for every build) and a few icons. It uses no threads, so it needs no special response headers, and it requests nothing from any other host (checked in a browser, 2026-11-29).
+
+**Decision**: Copy that build into `public/machines/` and let the existing `express.static('public')` serve it at `/machines/`. No route, no server code, no dependency. The page carries `<meta name="robots" content="noindex, nofollow">` and nothing on the site links to it. The build is made and checked in the game's own repo (`tools/web.sh`, then `tools/check_web.py`, which must pass); here the files are only replaced.
+
+**Consequences**: The repo and the image grow by about 40 MB once; later builds change `index.pck`, and `index.html`/`index.js` only when the engine version changes. Express sends the engine uncompressed, so the first load depends on Cloudflare compressing `application/wasm` at the edge and on the home upload link behind the tunnel. `index.js` falls under Cloudflare's forced `max-age=14400` (ADR-018), which is harmless while the engine version stays the same: after an engine update, the three engine files must be replaced together and old browsers may need a hard reload. Removing the game is deleting the folder and rebuilding the image.
+
 ---
 
 ## How to use this file
