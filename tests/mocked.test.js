@@ -97,7 +97,7 @@ describe('Mocked Tests - Embed and proxy flow', () => {
     expect(res.text).toContain('<meta property="og:title" content="YouTube Video">');
   });
 
-  it('advertises portrait Shorts metadata and a truthful landscape fallback', async () => {
+  it('advertises portrait Shorts metadata with exactly one og:image', async () => {
     mockShortsMetadata('Short Video', 1080, 1920);
 
     const res = await request(app)
@@ -107,7 +107,9 @@ describe('Mocked Tests - Embed and proxy flow', () => {
 
     expect(res.status).toBe(200);
     expect(res.text).toContain('<meta property="og:image" content="https://i.ytimg.com/vi/shortId123/oar2.jpg">\n  <meta property="og:image:width" content="1080">\n  <meta property="og:image:height" content="1920">');
-    expect(res.text).toContain('<meta property="og:image" content="https://i.ytimg.com/vi/shortId123/maxresdefault.jpg">\n  <meta property="og:image:width" content="1280">\n  <meta property="og:image:height" content="720">');
+    // A second og:image makes Discord build a gallery, and its phone app shows only the picture.
+    expect(res.text.match(/property="og:image"/g)).toHaveLength(1);
+    expect(res.text).not.toContain('maxresdefault.jpg');
     expect(res.text).toContain('https://embed.example.test/proxy/video/shortId123?shorts=1');
     expect(res.text).toContain('<meta property="og:video:width" content="1080">\n  <meta property="og:video:height" content="1920">');
     expect(res.text).toContain('twitter:player:width" content="1080"');

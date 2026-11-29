@@ -374,7 +374,6 @@ async function fetchEmbedMetadata(videoId, isShorts = false) {
   return {
     title: oembedData.title || 'YouTube Video',
     thumbnail: primaryThumbnail,
-    landscapeThumbnail: isShorts ? `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg` : null,
     width: thumbnailDimensions?.width ?? null,
     height: thumbnailDimensions?.height ?? null,
     isShorts,
@@ -646,7 +645,7 @@ async function getCachedOrFetch(videoId, isShorts = false) {
 
 // Build HTML embed response
 function buildEmbedHtml(data, videoId, req) {
-  const { title, thumbnail, landscapeThumbnail, width, height, isShorts } = data;
+  const { title, thumbnail, width, height, isShorts } = data;
   const hasDimensions = Number.isInteger(width) && width > 0
     && Number.isInteger(height) && height > 0;
   const primaryImageDimensions = hasDimensions
@@ -686,7 +685,7 @@ function buildEmbedHtml(data, videoId, req) {
   <meta property="og:image" content="${escapeHtml(thumbnail)}">${primaryImageDimensions}
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:alt" content="${escapeHtml(title)}">
-  ${landscapeThumbnail ? `\n  <meta property="og:image" content="${escapeHtml(landscapeThumbnail)}">\n  <meta property="og:image:width" content="1280">\n  <meta property="og:image:height" content="720">\n  <meta property="og:image:type" content="image/jpeg">` : ''}
+  <!-- Exactly one og:image: Discord turns several into a picture gallery, and the phone app then shows the gallery instead of the video (2026-11-29). -->
 
   <!-- Video metadata - matching actual dimensions -->
   <meta property="og:video" content="${escapeHtml(proxyVideoUrl)}">
