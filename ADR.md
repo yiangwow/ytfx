@@ -230,6 +230,17 @@ Rollback: delete the versioned mount and the `/mhstats` page route; the plain st
 
 **Consequences**: Videos that work today take the same path with no extra cost. A failing video costs one extra yt-dlp run (tier 2) or a full download before the first byte (tier 3); long videos can take a long time, Discord may give up on the first play, and the next play is served from disk. The image gains ffmpeg. mweb may lose format 18 to YouTube's SABR experiment (yt-dlp warned about it), which is why tier 3 exists. Files on disk, including partial `.dl.` leftovers, are removed by the 48 h cleanup job; nothing is created in a subdirectory because that job unlinks every entry. Rollback: remove the tier 2 and tier 3 calls.
 
+## ADR-022: Exactly one og:image on every embed page
+
+**Date**: 2026-11-29
+**Status**: Active
+
+**Context**: Shorts pages advertised two `og:image` tags, the portrait `oar2.jpg` and a landscape `maxresdefault.jpg` added on 2026-07-28. Discord turns several `og:image` tags into a picture gallery, and its phone app then showed only the picture with no player, while desktop still played the video. Watch pages had one image and were not affected. Captured on 2026-11-29 at the container: Discordbot fetches the page, fetches the whole `og:video` with a plain GET (no Range) about 0.5 s later, and fetches it again a few seconds after that, so the embed waits for the full video.
+
+**Decision**: Emit only the primary image (`oar2.jpg` for Shorts, `maxresdefault.jpg` for watch pages). The landscape fallback is removed.
+
+**Consequences**: Checked on a phone on 2026-11-29: a new Short played inline. A Short whose `oar2.jpg` does not exist now has no working image rather than a fallback. Discord keeps its first embed for a link, so a link posted before this change still shows the old embed. Rollback: restore the second `og:image` block in `buildEmbedHtml`.
+
 ---
 
 ## How to use this file
