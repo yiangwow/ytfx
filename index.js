@@ -158,6 +158,8 @@ const THUMBNAIL_PROBE_TIMEOUT = 750;
 const pendingExtractions = new Map(); // cacheKey → Promise<stream data>
 // Track in-progress tier-3 downloads (ADR-021) so concurrent requests share one yt-dlp run.
 const pendingDownloads = new Map(); // videoId → Promise<file path>
+// Shorts are downloaded at 720p first (ADR-023); longer videos opened via /shorts/ are skipped.
+const SHORTS_DOWNLOAD = { maxDuration: 180 };
 
 // Rate limiter: 60 requests/minute per IP
 const limiter = rateLimit({
@@ -552,7 +554,9 @@ async function fetchStreamUrl(videoId, isShorts = false) {
 // Tier 3 (ADR-021): download, merge with ffmpeg and keep the file in VIDEOS_DIR.
 // Stages inside VIDEOS_DIR (same filesystem, rename is atomic) and never in a subdirectory,
 // because the cleanup job unlinks every entry of that directory.
-function downloadVideo(videoId, isShorts = false) {
+// Also the Shorts primary path (ADR-023), which passes { maxDuration } so a long video opened
+// through a /shorts/ URL is skipped by yt-dlp (exit 0, no file) and the caller falls back.
+function downloadVideo(videoId, isShorts = false, { maxDuration = null } = {}) {
   const finalPath = path.join(VIDEOS_DIR, `${videoId}.mp4`);
   if (fs.existsSync(finalPath)) return Promise.resolve(finalPath);
   if (pendingDownloads.has(videoId)) return pendingDownloads.get(videoId);
@@ -579,10 +583,11 @@ function downloadVideo(videoId, isShorts = false) {
         jsRuntimes: 'node',
         remoteComponents: 'ejs:github',
       };
+      if (maxDuration) options.matchFilter = `duration<=${maxDuration}`;
       if (COOKIES_FILE) {
         options.cookies = COOKIES_FILE;
       }
-      console.log(`[yt-dlp] Downloading ${videoId} to disk (tier 3)`);
+      console.log(`[yt-dlp] Downloading ${videoId} to disk (${maxDuration ? 'Shorts 720p primary' : 'tier 3'})`);
       await executeWithTimeout(youtubeDlExec(url, options), 300000);
 
       const stagedPath = path.join(VIDEOS_DIR, `${cacheKey}.dl.mp4`);
@@ -720,6 +725,11 @@ function buildEmbedHtml(data, videoId, req) {
 // proxy simply tries again and reports it.
 function warmStream(videoId, isShorts) {
   if (fs.existsSync(path.join(VIDEOS_DIR, `${videoId}.mp4`))) return;
+  if (isShorts) {
+    // ADR-023: Shorts start the 720p download, never a stream extraction beside it.
+    downloadVideo(videoId, true, SHORTS_DOWNLOAD).catch(() => {});
+    return;
+  }
   getCachedOrFetch(videoId, isShorts).catch(() => {});
 }
 
@@ -1018,6 +1028,17 @@ async function proxyVideo(req, res) {
 
     const isShorts = req.query.shorts === '1';
     const cacheKey = isShorts ? `${videoId}-shorts` : videoId;
+    if (isShorts) {
+      // ADR-023: Shorts are served at 720p from a download; any failure falls back to the 360p stream below.
+      try {
+        const downloaded = await downloadVideo(videoId, true, SHORTS_DOWNLOAD);
+        proxyOutcome = { status: 'success', source: 'download-720p' };
+        res.sendFile(downloaded);
+        return;
+      } catch (downloadError) {
+        console.warn(`[Proxy] Shorts 720p download failed for ${videoId} (${downloadError.message || 'no message'}), streaming instead`);
+      }
+    }
     const sendDownload = async (source) => {
       const downloaded = await downloadVideo(videoId, isShorts);
       proxyOutcome = { status: 'success', source };

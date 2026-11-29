@@ -234,21 +234,6 @@ describe('Mocked Tests - Embed and proxy flow', () => {
     expect(global.fetch).toHaveBeenCalledWith('https://stream.example/warm.mp4', expect.objectContaining({ method: 'HEAD' }));
   });
 
-  it('a Shorts embed warms the Shorts stream its proxy URL asks for', async () => {
-    global.fetch.mockImplementation((url) => {
-      if (url.includes('/oembed?')) return Promise.resolve(oembed());
-      if (url.includes('i.ytimg.com')) return Promise.resolve(jpegResponse(1080, 1920));
-      return Promise.resolve({ ok: true, status: 200, headers: new Headers({ 'content-type': 'video/mp4', 'content-length': '0' }), body: null });
-    });
-
-    await request(app).get('/shorts/warmShort1').set('User-Agent', 'Discordbot/2.0').expect(200);
-    expect(youtubeDlExec).toHaveBeenCalledTimes(1);
-    await request(app).head('/proxy/video/warmShort1?shorts=1').expect(200);
-
-    expect(youtubeDlExec).toHaveBeenCalledTimes(1);
-    expect(youtubeDlExec.mock.calls[0][0]).toBe('https://www.youtube.com/shorts/warmShort1');
-  });
-
   it('waits for the stream URL to go live before fetching it (available_at)', async () => {
     // YouTube answers 403 on a fresh URL until available_at; fetching early broke every first play.
     const availableAt = (Date.now() + 300) / 1000;
@@ -309,6 +294,7 @@ describe('Mocked Tests - Embed and proxy flow', () => {
   it('keeps regular and Shorts stream caches separate for the same ID', async () => {
     youtubeDlExec
       .mockResolvedValueOnce({ url: 'https://stream.example/watch.mp4', formats: [] })
+      .mockRejectedValueOnce(new Error('shorts 720p download failed')) // ADR-023 primary, then the stream
       .mockResolvedValueOnce({ url: 'https://stream.example/shorts.mp4', formats: [] });
     global.fetch
       .mockResolvedValueOnce({
@@ -327,9 +313,12 @@ describe('Mocked Tests - Embed and proxy flow', () => {
     await request(app).get('/proxy/video/shared123').expect(200);
     await request(app).get('/proxy/video/shared123?shorts=1').expect(200);
 
-    expect(youtubeDlExec).toHaveBeenCalledTimes(2);
+    expect(youtubeDlExec).toHaveBeenCalledTimes(3);
     expect(youtubeDlExec.mock.calls[0][0]).toContain('/watch?v=shared123');
     expect(youtubeDlExec.mock.calls[1][0]).toContain('/shorts/shared123');
+    expect(youtubeDlExec.mock.calls[1][1].mergeOutputFormat).toBe('mp4');
+    expect(youtubeDlExec.mock.calls[2][0]).toContain('/shorts/shared123');
+    expect(youtubeDlExec.mock.calls[2][1].format).toBe('18');
   });
 
   // ADR-021: three-tier format fallback
@@ -469,6 +458,104 @@ describe('Mocked Tests - Embed and proxy flow', () => {
         .mockImplementationOnce(fakeDownload());
 
       const res = await request(app).head(`/proxy/video/${id}`);
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-length']).toBe(String(FAKE_MP4.length));
+    });
+
+    // ADR-023: Shorts are served at 720p from a download first.
+    const readBody = (r, cb) => {
+      const chunks = []; r.on('data', (c) => chunks.push(c)); r.on('end', () => cb(null, Buffer.concat(chunks)));
+    };
+
+    it('serves a Short at 720p from a download, with no format 18 call', async () => {
+      const id = track('shortDl001');
+      youtubeDlExec.mockImplementationOnce(fakeDownload());
+
+      const res = await request(app).get(`/proxy/video/${id}?shorts=1`).buffer(true).parse(readBody);
+
+      expect(res.status).toBe(200);
+      expect(res.body.toString()).toBe(FAKE_MP4);
+      expect(youtubeDlExec).toHaveBeenCalledTimes(1);
+      const [url, opts] = youtubeDlExec.mock.calls[0];
+      expect(url).toBe(`https://www.youtube.com/shorts/${id}`);
+      expect(opts.mergeOutputFormat).toBe('mp4');
+      expect(opts.formatSort).toBe('res:720');
+      expect(opts.matchFilter).toBe('duration<=180');
+      expect(opts.print).toBe('after_move:filepath');
+      expect(opts.format).not.toBe('18');
+      expect(fs.existsSync(path.join(VIDEOS_DIR, `${id}.mp4`))).toBe(true);
+    });
+
+    it('a Shorts embed warms the download, and the proxy joins it with one yt-dlp call', async () => {
+      const id = track('shortWarm01');
+      youtubeDlExec.mockImplementationOnce(async (url, options) => {
+        await new Promise((r) => setTimeout(r, 100));
+        return fakeDownload()(url, options);
+      });
+      global.fetch.mockImplementation((url) => {
+        if (url.includes('/oembed?')) return Promise.resolve(oembed());
+        return Promise.resolve(jpegResponse(1080, 1920));
+      });
+
+      await request(app).get(`/shorts/${id}`).set('User-Agent', 'Discordbot/2.0').expect(200);
+      expect(youtubeDlExec).toHaveBeenCalledTimes(1);
+      expect(youtubeDlExec.mock.calls[0][1].mergeOutputFormat).toBe('mp4');
+      expect(youtubeDlExec.mock.calls[0][1].format).not.toBe('18');
+
+      const res = await request(app).get(`/proxy/video/${id}?shorts=1`).buffer(true).parse(readBody);
+
+      expect(res.status).toBe(200);
+      expect(res.body.toString()).toBe(FAKE_MP4);
+      expect(youtubeDlExec).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to the format 18 stream when the Shorts download fails', async () => {
+      const id = track('shortFall01');
+      youtubeDlExec
+        .mockRejectedValueOnce(formatError())
+        .mockResolvedValueOnce({ url: 'https://stream.example/short360.mp4', formats: [] });
+      global.fetch.mockResolvedValueOnce(streamOk());
+
+      await request(app).get(`/proxy/video/${id}?shorts=1`).expect(200);
+
+      expect(youtubeDlExec).toHaveBeenCalledTimes(2);
+      expect(youtubeDlExec.mock.calls[0][1].matchFilter).toBe('duration<=180');
+      expect(youtubeDlExec.mock.calls[1][1].format).toBe('18');
+      expect(youtubeDlExec.mock.calls[1][1].matchFilter).toBeUndefined();
+      expect(global.fetch).toHaveBeenCalledWith('https://stream.example/short360.mp4', expect.anything());
+    });
+
+    it('skips a long video opened through /shorts/ (filter, no file) and streams it', async () => {
+      const id = track('shortLong01');
+      youtubeDlExec
+        .mockResolvedValueOnce('') // yt-dlp exits 0 with no file: staged file missing
+        .mockResolvedValueOnce({ url: 'https://stream.example/long.mp4', formats: [] });
+      global.fetch.mockResolvedValueOnce(streamOk());
+
+      await request(app).get(`/proxy/video/${id}?shorts=1`).expect(200);
+
+      expect(youtubeDlExec).toHaveBeenCalledTimes(2);
+      expect(youtubeDlExec.mock.calls[1][1].format).toBe('18');
+    });
+
+    it('keeps a watch video on the stream path: one format 18 call, no matchFilter', async () => {
+      const id = track('watchKeep01');
+      youtubeDlExec.mockResolvedValueOnce({ url: 'https://stream.example/watch.mp4', formats: [] });
+      global.fetch.mockResolvedValueOnce(streamOk());
+
+      await request(app).get(`/proxy/video/${id}`).expect(200);
+
+      expect(youtubeDlExec).toHaveBeenCalledTimes(1);
+      expect(youtubeDlExec.mock.calls[0][1].format).toBe('18');
+      expect(youtubeDlExec.mock.calls[0][1].matchFilter).toBeUndefined();
+    });
+
+    it('answers HEAD for a Short served from the 720p download', async () => {
+      const id = track('shortHead01');
+      youtubeDlExec.mockImplementationOnce(fakeDownload());
+
+      const res = await request(app).head(`/proxy/video/${id}?shorts=1`);
 
       expect(res.status).toBe(200);
       expect(res.headers['content-length']).toBe(String(FAKE_MP4.length));
