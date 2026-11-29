@@ -1,7 +1,8 @@
 FROM node:22-alpine
 
 # Install Python and yt-dlp for YouTube extraction
-RUN apk add --no-cache python3 py3-pip && \
+# ffmpeg is only used by the tier-3 download-and-merge fallback (ADR-021)
+RUN apk add --no-cache python3 py3-pip ffmpeg && \
     pip3 install --no-cache-dir yt-dlp --break-system-packages
 
 WORKDIR /app

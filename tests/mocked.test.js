@@ -1,4 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import request from 'supertest';
 import { app, cache } from '../index.js';
 
@@ -79,7 +81,9 @@ describe('Mocked Tests - Embed and proxy flow', () => {
 
     expect(res.status).toBe(200);
     expect(res.text).toContain('Fallback-safe metadata');
-    expect(youtubeDlExec).toHaveBeenCalledTimes(1);
+    // The background extraction started (a failed one retries on its own tiers, ADR-021).
+    expect(youtubeDlExec).toHaveBeenCalled();
+    expect(youtubeDlExec.mock.calls[0][0]).toBe('https://www.youtube.com/watch?v=badVideoId');
   });
 
   it('uses the fallback title when oEmbed fails', async () => {
@@ -258,8 +262,10 @@ describe('Mocked Tests - Embed and proxy flow', () => {
     expect(fetchedAt).toBeGreaterThanOrEqual(availableAt * 1000);
   });
 
-  it('returns 502 instead of forwarding an upstream media failure', async () => {
-    youtubeDlExec.mockResolvedValueOnce({ url: 'https://stream.example/forbidden.mp4', formats: [] });
+  it('returns 502 instead of forwarding an upstream media failure when the fallback download also fails', async () => {
+    youtubeDlExec
+      .mockResolvedValueOnce({ url: 'https://stream.example/forbidden.mp4', formats: [] })
+      .mockRejectedValueOnce(new Error('download failed'));
     global.fetch.mockResolvedValueOnce({
       ok: false,
       status: 403,
@@ -322,5 +328,148 @@ describe('Mocked Tests - Embed and proxy flow', () => {
     expect(youtubeDlExec).toHaveBeenCalledTimes(2);
     expect(youtubeDlExec.mock.calls[0][0]).toContain('/watch?v=shared123');
     expect(youtubeDlExec.mock.calls[1][0]).toContain('/shorts/shared123');
+  });
+
+  // ADR-021: three-tier format fallback
+  describe('format fallback tiers', () => {
+    const VIDEOS_DIR = process.env.VIDEOS_DIR || '/tmp/ytfx_videos';
+    const FAKE_MP4 = 'fake-mp4-bytes';
+    const ids = [];
+    const track = (id) => { ids.push(id); return id; };
+    const fakeDownload = () => vi.fn(async (url, options) => {
+      fs.writeFileSync(options.output.replace('%(ext)s', 'mp4'), FAKE_MP4);
+    });
+    const streamOk = () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'video/mp4', 'content-length': '1' }),
+      body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])); c.close(); } }),
+    });
+    const formatError = () => Object.assign(new Error('Requested format is not available'), {
+      stderr: 'ERROR: Requested format is not available',
+    });
+
+    afterEach(() => {
+      for (const id of ids.splice(0)) {
+        for (const name of [`${id}.mp4`, `${id}.dl.mp4`, `${id}-shorts.dl.mp4`]) {
+          fs.rmSync(path.join(VIDEOS_DIR, name), { force: true });
+        }
+      }
+    });
+
+    it('retries with the mweb client when the default clients have no format 18', async () => {
+      const id = track('tierTwo123');
+      youtubeDlExec
+        .mockRejectedValueOnce(formatError())
+        .mockResolvedValueOnce({ url: 'https://stream.example/mweb.mp4', formats: [] });
+      global.fetch.mockResolvedValueOnce(streamOk());
+
+      await request(app).get(`/proxy/video/${id}`).expect(200);
+
+      expect(youtubeDlExec).toHaveBeenCalledTimes(2);
+      expect(youtubeDlExec.mock.calls[0][1].extractorArgs).toBeUndefined();
+      expect(youtubeDlExec.mock.calls[1][1].extractorArgs).toBe('youtube:player_client=mweb');
+      expect(youtubeDlExec.mock.calls[1][1].format).toBe('18');
+      expect(global.fetch).toHaveBeenCalledWith('https://stream.example/mweb.mp4', expect.anything());
+    });
+
+    it('takes exactly one yt-dlp call, with no extractor args, for a normal video', async () => {
+      const id = track('tierOne123');
+      youtubeDlExec.mockResolvedValueOnce({ url: 'https://stream.example/ok.mp4', formats: [] });
+      global.fetch.mockResolvedValueOnce(streamOk());
+
+      await request(app).get(`/proxy/video/${id}`).expect(200);
+
+      expect(youtubeDlExec).toHaveBeenCalledTimes(1);
+      expect(youtubeDlExec.mock.calls[0][1].extractorArgs).toBeUndefined();
+      expect(youtubeDlExec.mock.calls[0][1].format).toBe('18');
+    });
+
+    it('downloads and merges when tiers 1 and 2 both fail', async () => {
+      const id = track('tierThree1');
+      youtubeDlExec
+        .mockRejectedValueOnce(formatError())
+        .mockRejectedValueOnce(formatError())
+        .mockImplementationOnce(fakeDownload());
+
+      const res = await request(app).get(`/proxy/video/${id}`).buffer(true).parse((r, cb) => {
+        const chunks = []; r.on('data', (c) => chunks.push(c)); r.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.toString()).toBe(FAKE_MP4);
+      expect(youtubeDlExec).toHaveBeenCalledTimes(3);
+      const opts = youtubeDlExec.mock.calls[2][1];
+      expect(opts.mergeOutputFormat).toBe('mp4');
+      // Without a print, stdout is empty and youtube-dl-exec rejects a successful download.
+      expect(opts.print).toBe('after_move:filepath');
+      expect(opts.dumpJson).toBeUndefined();
+      expect(opts.skipDownload).toBeUndefined();
+      expect(fs.existsSync(path.join(VIDEOS_DIR, `${id}.mp4`))).toBe(true);
+      expect(fs.existsSync(path.join(VIDEOS_DIR, `${id}.dl.mp4`))).toBe(false);
+    });
+
+    it('falls back to a download when the upstream stream answers 403', async () => {
+      const id = track('upstream403');
+      youtubeDlExec
+        .mockResolvedValueOnce({ url: 'https://stream.example/denied.mp4', formats: [] })
+        .mockImplementationOnce(fakeDownload());
+      global.fetch.mockResolvedValueOnce({ ok: false, status: 403, headers: new Headers(), body: null });
+
+      const res = await request(app).get(`/proxy/video/${id}`).buffer(true).parse((r, cb) => {
+        const chunks = []; r.on('data', (c) => chunks.push(c)); r.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.toString()).toBe(FAKE_MP4);
+      expect(youtubeDlExec).toHaveBeenCalledTimes(2);
+      expect(cache.has(id)).toBe(false);
+    });
+
+    it('returns 502 when all three tiers fail', async () => {
+      const id = track('allFail123');
+      youtubeDlExec.mockRejectedValue(formatError());
+
+      const res = await request(app).get(`/proxy/video/${id}`);
+
+      expect(res.status).toBe(502);
+      expect(res.body).toEqual({ error: 'Failed to download video' });
+      expect(youtubeDlExec).toHaveBeenCalledTimes(3);
+    });
+
+    it('runs one download for two concurrent requests', async () => {
+      const id = track('concurrent1');
+      const download = fakeDownload();
+      youtubeDlExec
+        .mockRejectedValueOnce(formatError())
+        .mockRejectedValueOnce(formatError())
+        .mockImplementationOnce(async (url, options) => {
+          await new Promise((r) => setTimeout(r, 100));
+          return download(url, options);
+        });
+
+      const [a, b] = await Promise.all([
+        request(app).get(`/proxy/video/${id}`),
+        request(app).get(`/proxy/video/${id}`),
+      ]);
+
+      expect(a.status).toBe(200);
+      expect(b.status).toBe(200);
+      expect(download).toHaveBeenCalledTimes(1);
+      expect(youtubeDlExec).toHaveBeenCalledTimes(3);
+    });
+
+    it('answers HEAD for a video served from a tier-3 download', async () => {
+      const id = track('headTier3');
+      youtubeDlExec
+        .mockRejectedValueOnce(formatError())
+        .mockRejectedValueOnce(formatError())
+        .mockImplementationOnce(fakeDownload());
+
+      const res = await request(app).head(`/proxy/video/${id}`);
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-length']).toBe(String(FAKE_MP4.length));
+    });
   });
 });

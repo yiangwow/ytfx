@@ -156,6 +156,8 @@ const THUMBNAIL_PROBE_TIMEOUT = 750;
 
 // Track in-progress stream extraction to deduplicate concurrent proxy requests.
 const pendingExtractions = new Map(); // cacheKey → Promise<stream data>
+// Track in-progress tier-3 downloads (ADR-021) so concurrent requests share one yt-dlp run.
+const pendingDownloads = new Map(); // videoId → Promise<file path>
 
 // Rate limiter: 60 requests/minute per IP
 const limiter = rateLimit({
@@ -404,7 +406,20 @@ async function executeWithTimeout(promise, timeoutMs = 2000) {
   ]);
 }
 
+// Tier 1 uses default clients; tier 2 retries with mweb, which still offers format 18 for
+// videos whose default clients do not (ADR-021). Only a failure of tier 1 costs the second run.
 async function getVideoInfo(videoId, isShorts = false) {
+  try {
+    return await extractVideoInfo(videoId, isShorts);
+  } catch (error) {
+    console.warn(`[yt-dlp] default clients failed for ${videoId}, retrying with mweb`);
+    const info = await extractVideoInfo(videoId, isShorts, 'youtube:player_client=mweb');
+    console.log(`[yt-dlp] mweb client succeeded for ${videoId}`);
+    return info;
+  }
+}
+
+async function extractVideoInfo(videoId, isShorts = false, extractorArgs = null) {
   const startTime = Date.now();
   try {
     const url = isShorts
@@ -422,6 +437,10 @@ async function getVideoInfo(videoId, isShorts = false) {
       jsRuntimes: 'node', // Required: JavaScript runtime for YouTube extraction (ADR-003)
       remoteComponents: 'ejs:github', // Required: External JS solver for n-parameter challenge (ADR-001)
     };
+
+    if (extractorArgs) {
+      options.extractorArgs = extractorArgs;
+    }
 
     // Add cookies if available
     if (COOKIES_FILE) {
@@ -531,6 +550,65 @@ async function fetchStreamUrl(videoId, isShorts = false) {
   }
 }
 
+// Tier 3 (ADR-021): download, merge with ffmpeg and keep the file in VIDEOS_DIR.
+// Stages inside VIDEOS_DIR (same filesystem, rename is atomic) and never in a subdirectory,
+// because the cleanup job unlinks every entry of that directory.
+function downloadVideo(videoId, isShorts = false) {
+  const finalPath = path.join(VIDEOS_DIR, `${videoId}.mp4`);
+  if (fs.existsSync(finalPath)) return Promise.resolve(finalPath);
+  if (pendingDownloads.has(videoId)) return pendingDownloads.get(videoId);
+
+  const download = (async () => {
+    const startTime = Date.now();
+    const cacheKey = isShorts ? `${videoId}-shorts` : videoId;
+    try {
+      const url = isShorts
+        ? `https://www.youtube.com/shorts/${videoId}`
+        : `https://www.youtube.com/watch?v=${videoId}`;
+      const options = {
+        format: 'bv*[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b',
+        formatSort: 'res:720',
+        mergeOutputFormat: 'mp4',
+        postprocessorArgs: 'Merger+ffmpeg_o:-movflags +faststart',
+        // Required: youtube-dl-exec throws on an empty stdout even when yt-dlp exits 0, and a quiet
+        // download prints nothing. Printing the final path makes a good download resolve (2026-11-29).
+        print: 'after_move:filepath',
+        output: path.join(VIDEOS_DIR, `${cacheKey}.dl.%(ext)s`),
+        noPlaylist: true,
+        noProgress: true,
+        quiet: true,
+        jsRuntimes: 'node',
+        remoteComponents: 'ejs:github',
+      };
+      if (COOKIES_FILE) {
+        options.cookies = COOKIES_FILE;
+      }
+      console.log(`[yt-dlp] Downloading ${videoId} to disk (tier 3)`);
+      await executeWithTimeout(youtubeDlExec(url, options), 300000);
+
+      const stagedPath = path.join(VIDEOS_DIR, `${cacheKey}.dl.mp4`);
+      if (!fs.existsSync(stagedPath)) {
+        throw new Error(`Download finished but ${cacheKey}.dl.mp4 is missing`);
+      }
+      fs.renameSync(stagedPath, finalPath);
+
+      const duration = Date.now() - startTime;
+      recordOperation('yt-dlp-download', duration, { videoId, type: isShorts ? 'shorts' : 'video', status: 'success' });
+      console.log(`[yt-dlp] Downloaded ${videoId} (${duration}ms)`);
+      return finalPath;
+    } catch (error) {
+      const duration = Date.now() - startTime;
+      const errorDetail = error.stderr || error.message || 'Unknown error';
+      recordOperation('yt-dlp-download', duration, { videoId, status: 'error', error: errorDetail });
+      console.error(`[yt-dlp] Download FAILED for ${videoId} (${duration}ms): ${error.message || '(empty)'}`);
+      if (error.stderr) console.error(`[yt-dlp]   stderr: ${error.stderr}`);
+      throw error;
+    }
+  })().finally(() => pendingDownloads.delete(videoId));
+  pendingDownloads.set(videoId, download);
+  return download;
+}
+
 // Resolve and cache stream URLs only when a proxy request needs one.
 async function getCachedOrFetch(videoId, isShorts = false) {
   const startTime = Date.now();
@@ -556,6 +634,10 @@ async function getCachedOrFetch(videoId, isShorts = false) {
       cache.set(cacheKey, { data, timestamp: Date.now() });
       recordOperation('cache-miss', Date.now() - startTime, { videoId });
       return data;
+    }, async () => {
+      // Tiers 1 and 2 failed: download and merge. A file path is not cached; proxyVideo's disk check covers repeats.
+      const filePath = await downloadVideo(videoId, isShorts);
+      return { filePath };
     })
     .finally(() => pendingExtractions.delete(cacheKey));
   pendingExtractions.set(cacheKey, extraction);
@@ -936,7 +1018,18 @@ async function proxyVideo(req, res) {
     }
 
     const isShorts = req.query.shorts === '1';
+    const cacheKey = isShorts ? `${videoId}-shorts` : videoId;
+    const sendDownload = async (source) => {
+      const downloaded = await downloadVideo(videoId, isShorts);
+      proxyOutcome = { status: 'success', source };
+      res.sendFile(downloaded);
+    };
     const data = await getCachedOrFetch(videoId, isShorts);
+    if (data.filePath) {
+      proxyOutcome = { status: 'success', source: 'download' };
+      res.sendFile(data.filePath);
+      return;
+    }
     const wait = msUntilAvailable(data.availableAt);
     if (wait > 0) {
       console.log(`[Proxy] Waiting ${wait}ms for ${videoId}: the stream URL is not live yet`);
@@ -944,14 +1037,26 @@ async function proxyVideo(req, res) {
     }
     const headers = {};
     if (req.get('range')) headers.Range = req.get('range');
-    const upstream = await fetch(data.streamUrl, {
-      method: req.method === 'HEAD' ? 'HEAD' : 'GET',
-      headers,
-    });
+    let upstream;
+    try {
+      upstream = await fetch(data.streamUrl, {
+        method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+        headers,
+      });
+    } catch (fetchError) {
+      // Nothing sent yet: fall back to a download (ADR-021).
+      console.warn(`[Proxy] Upstream fetch failed for ${videoId} (${fetchError.message}), downloading instead`);
+      cache.delete(cacheKey);
+      await sendDownload('download-after-upstream-error');
+      return;
+    }
 
     const rangeNotSatisfiable = upstream.status === 416;
     if (!upstream.ok && !rangeNotSatisfiable) {
-      throw new Error(`Upstream returned ${upstream.status}`);
+      console.warn(`[Proxy] Upstream returned ${upstream.status} for ${videoId}, downloading instead`);
+      cache.delete(cacheKey);
+      await sendDownload(`download-after-upstream-${upstream.status}`);
+      return;
     }
 
     for (const header of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
